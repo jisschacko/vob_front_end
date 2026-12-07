@@ -36,6 +36,7 @@ class TotFixtures
             'purchase_orgs' => [['code' => '9000', 'description' => 'Lulu Kerala']],
             'categories' => [['code' => 'food', 'name' => 'Gro- Food'], ['code' => 'fv', 'name' => 'F&V'], ['code' => 'toys', 'name' => 'Toys']],
             'deliverable_assets' => [['code' => 'end_cap', 'name' => 'End Cap'], ['code' => 'pallet', 'name' => 'Pallett']],
+            'payment_term_options' => ['days_from_statement' => [['code' => 'D030', 'description' => 'Pay within 30 days']], 'days_from_grn' => [['code' => 'D030', 'description' => 'Pay within 30 days']], 'y_days' => [['code' => 'Y030', 'description' => 'Y 30 days']], 'z_days' => [['code' => 'Z015', 'description' => 'Z 15 days']], 'b_days' => [['code' => 'B001', 'description' => 'B one']], 'sor_days' => [['code' => 'L030', 'description' => 'SOR 30 days']]],
         ];
     }
 

@@ -41,7 +41,7 @@ final class TotLayout
             'bank' => ['kind' => 'single', 'fields' => $text('account_name', 'bank_name_address', 'account_no', 'ifsc') + ['validation_failed_override' => 'bool']],
             'outlets' => ['kind' => 'list', 'fields' => $text('state', 'store_1', 'store_2', 'store_3', 'store_4', 'store_5', 'store_6', 'store_7') + ['is_all' => 'bool']],
             'payment_terms' => ['kind' => 'single', 'fields' => $text('accounting_info_type', 'reconciliation_type', 'payment_mode', 'bank_guarantee_value', 'security_cheque_value')
-                + $num('days_from_statement', 'days_from_grn', 'y_days', 'z_days', 'b_days', 'sor_days')
+                + $text('days_from_statement', 'days_from_grn', 'y_days', 'z_days', 'b_days', 'sor_days') // free text since 2026-12 (was number)
                 + $date('bank_guarantee_date', 'bank_guarantee_expiry', 'security_cheque_date', 'security_cheque_expiry')
                 + ['apply_15_day_rule' => 'bool']],
             'trade_terms' => ['kind' => 'single', 'fields' => $text(
@@ -54,12 +54,13 @@ final class TotLayout
                 'promoters_sharing_value', 'promoters_payroll', 'promoters_uniform_cost', 'payment_deduction', 'margin_others',
                 'grievance_attention', 'grievance_address', 'grievance_email')
                 + $date('period_from', 'period_to')
-                + $num('promoters_count', 'refund_within_days', 'min_shelf_life_percent')],
+                + $text('promoters_count') // free text since 2026-12, e.g. "one promoter in each store"
+                + $num('refund_within_days', 'min_shelf_life_percent')],
             'rebate_lines' => ['kind' => 'keyed', 'key' => ['group', 'kind'], 'keys' => [
                 'rebate:fixed_rebate', 'rebate:primary_visibility', 'rebate:secondary_visibility', 'rebate:logistics_rebate',
                 'stock_correction:stock_correction',
                 'other_terms:central_payment', 'other_terms:early_payment', 'other_terms:data_sharing', 'other_terms:ullage',
-            ], 'fields' => $num('pct_of_purchase', 'on_invoice', 'off_invoice', 'monthly', 'quarterly', 'half_yearly', 'yearly')],
+            ], 'fields' => $num('pct_of_purchase', 'half_yearly') + $text('on_invoice', 'off_invoice', 'monthly', 'quarterly', 'yearly')], // the five are free text since 2026-12
             'growth_slabs' => ['kind' => 'keyed', 'key' => ['slab_no'], 'keys' => ['1', '2', '3', '4', '5'], 'int_key' => true,
                 'fields' => $num('target', 'rebate')],
             'margins' => ['kind' => 'list', 'fields' => $text('material_category_brand', 'front_end_margin', 'back_end_margin')],
@@ -185,12 +186,12 @@ final class TotLayout
             ['id' => 'vendor_payment_terms', 'title' => 'Vendor Payment Terms', 'blocks' => [
                 ['payment_terms_note'],
                 ['grid', 2, [
-                    self::field('payment_terms.days_from_statement', 'Days from Statement / Month End', 'number'),
-                    self::field('payment_terms.days_from_grn', 'Days from GRN / IML', 'number'),
-                    self::field('payment_terms.y_days', 'Y (days)', 'number'),
-                    self::field('payment_terms.z_days', 'Z (days)', 'number'),
-                    self::field('payment_terms.b_days', 'B (days)', 'number'),
-                    self::field('payment_terms.sor_days', 'SOR (days)', 'number'),
+                    self::field('payment_terms.days_from_statement', 'Days from Statement / Month End', 'select', ['payment_term' => 'days_from_statement']),
+                    self::field('payment_terms.days_from_grn', 'Days from GRN / IML', 'select', ['payment_term' => 'days_from_grn']),
+                    self::field('payment_terms.y_days', 'Y (days)', 'select', ['payment_term' => 'y_days']),
+                    self::field('payment_terms.z_days', 'Z (days)', 'select', ['payment_term' => 'z_days']),
+                    self::field('payment_terms.b_days', 'B (days)', 'select', ['payment_term' => 'b_days']),
+                    self::field('payment_terms.sor_days', 'SOR (days)', 'select', ['payment_term' => 'sor_days']),
                     self::field('payment_terms.payment_mode', 'Payment Mode', 'select', ['options' => $modes]),
                     self::field('payment_terms.apply_15_day_rule', 'Apply 15 Days from Month End Rule', 'bool'),
                 ]],
@@ -272,7 +273,7 @@ final class TotLayout
             ]],
 
             ['id' => 'merchandising_manpower_support', 'title' => 'Merchandising Manpower Support', 'blocks' => [['grid', 2, [
-                self::field('business_terms.promoters_count', 'No of Promoters', 'number'),
+                self::field('business_terms.promoters_count', 'No of Promoters', 'line'),
                 self::field('business_terms.promoters_sharing_value', 'Sharing Value (Lumpsum)', 'text', ['maxlength' => 1000]),
                 self::field('business_terms.promoters_payroll', 'Pay Roll', 'select', ['options' => ['LuLu', 'Vendor/Brand']]),
                 self::field('business_terms.promoters_uniform_cost', 'Uniform Cost', 'select', ['options' => ['LuLu', 'Vendor/Brand']]),
@@ -332,7 +333,8 @@ final class TotLayout
     /** @param list<string> $fields */
     private static function numbers(string $base, array $fields): array
     {
-        return array_map(fn ($f) => self::cell("$base.$f", 'number'), $fields);
+        // on_invoice / off_invoice / monthly / quarterly / yearly accept free text (docs/ADMIN_PANEL_CHANGES.md 16)
+        return array_map(fn ($f) => self::cell("$base.$f", in_array($f, ['on_invoice', 'off_invoice', 'monthly', 'quarterly', 'yearly'], true) ? 'line' : 'number'), $fields);
     }
 
     private static function signatory(string $kind, string $who): array

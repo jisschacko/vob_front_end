@@ -43,7 +43,7 @@
         @break
 
     @case('select')
-        <select class="{{ $class }}" id="{{ $id }}" name="{{ $name }}" @if ($locked) disabled @endif @if ($path === 'vendor_details.gst_type') data-gst-type @endif @if ($path === 'vendor_details.scope_type') data-scope-type @endif>
+        <select class="{{ $class }}" id="{{ $id }}" name="{{ $name }}" @if ($locked || $page->paymentTermDisabled($path)) disabled @endif @isset($f['payment_term']) data-payment-term @endisset @if ($path === 'vendor_details.gst_type') data-gst-type @endif @if ($path === 'vendor_details.scope_type') data-scope-type @endif>
             <option value=""></option>
             @foreach ($page->options($f) as $code => $label)
                 <option value="{{ $code }}" @selected((string) $val === (string) $code)>{{ $label }}</option>

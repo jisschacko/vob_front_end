@@ -34,7 +34,7 @@ class SubmitReadiness
                 if ($path === 'payment_terms.terms') {
                     $filled = array_filter(self::PAYMENT_DAY_FIELDS, fn ($f) => filled($page->raw("payment_terms.$f")));
                     if ($filled === []) {
-                        $problems['payment_terms.days_from_statement'] = 'Enter at least one payment term (days).';
+                        $problems['payment_terms.days_from_statement'] = 'Select one of the six payment term fields.';
                     }
 
                     continue;

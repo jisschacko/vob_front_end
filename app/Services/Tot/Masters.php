@@ -24,6 +24,22 @@ class Masters
         });
     }
 
+    /** code => "code - description" for one Vendor Payment Terms dropdown (payment_term_options.<field>). @return array<string,string> */
+    public function paymentTermOptions(string $field): array
+    {
+        $options = [];
+        foreach ((array) (((array) ($this->all()["payment_term_options"] ?? []))[$field] ?? []) as $item) {
+            $code = is_array($item) ? ($item['code'] ?? null) : null;
+            if ($code === null) {
+                continue;
+            }
+            $description = trim((string) ($item['description'] ?? ''));
+            $options[(string) $code] = $description === '' ? (string) $code : $code.' - '.$description;
+        }
+
+        return $options;
+    }
+
     /**
      * code => label for a master list. Accepts [{code,name|description,city?}] or plain strings.
      *

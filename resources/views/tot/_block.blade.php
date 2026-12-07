@@ -34,9 +34,11 @@
     @include($b[1])
 
 @elseif ($kind === 'payment_terms_note')
-    @if ($page->paymentTermsRequired())
-        <div class="card-note">Fill in at least one of the payment day fields<span class="req">*</span>.</div>
-    @endif
+    <div class="card-note">
+        @if ($page->paymentTermsRequired())Select one of the six payment term fields<span class="req">*</span>. @endif
+        Only one can be chosen; use Reset to choose another.
+        @if ($page->editable())<button type="button" class="btn btn-reset-days" data-payment-term-reset>Reset Days Selected</button>@endif
+    </div>
 
 @elseif ($kind === 'bank_status')
     @php $status = $page->bankStatus() @endphp
@@ -157,7 +159,6 @@
                     @endif
                     @if ($page->editable())
                         <label class="file-btn">{{ $doc ? 'Replace File' : 'Choose File' }}<input type="file" name="file" accept=".pdf,.jpg,.jpeg,.png,.webp{{ $word ? ',.docx' : '' }}" form="doc-up-{{ $type }}" data-doc-input></label>
-                        <button type="submit" class="file-btn" form="doc-up-{{ $type }}">Upload</button>
                         @if ($doc)<button type="submit" class="file-btn danger" form="doc-rm-{{ $type }}">Remove</button>@endif
                     @endif
                 </div>

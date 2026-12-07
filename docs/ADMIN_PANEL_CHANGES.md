@@ -468,7 +468,7 @@ Delete per file). VOB has no download route: it never serves an uploaded file ba
 ---
 
 
-## 15. Security controls inventory for the Admin Panel (kept OUT of git) - Status: OPEN
+## 15. Security controls inventory for the Admin Panel (kept OUT of git) - Status: DONE in the Admin repo (docs/SECURITY_CONTROLS.md Part B, git-ignored)
 
 VOB now has `docs/SECURITY_CONTROLS.md`: one page that lists every security control in the application (transport and headers, sign-in encryption,
 signed Admin calls and log redaction, input sanitising, file-upload inspection, deployment checklist, known limits). It is **git-ignored on purpose**
@@ -504,6 +504,62 @@ Add the "known limits" honestly (what is not covered). Add `/docs/SECURITY_CONTR
 host names into it.
 While writing it, list any control that is listed as a GAP or that you find missing, as numbered findings at the end of your reply (not in git).
 ```
+
+---
+
+## 16. Free-text values in payment days, rebate columns and number of promoters - Status: DONE in the Admin repo (run php artisan migrate; payment days became six payment-term dropdowns with one-only rule, see API_CONTRACT.md "Vendor Payment Terms"; VOB still to build its side, API_CONTRACT.md section 10)
+
+Vendors need to write words, not only numbers, in these TOT fields (examples: "45 days after month end", "as per agreement", "one promoter in each
+store", "2% / on delivery"). VOB now shows them as plain text boxes and sends whatever the vendor typed as a **string**. Until the Admin accepts
+strings, saving any non-numeric value returns 422 on these fields.
+
+| Section (VOB form) | Field (API key) | Table.column | Was | Now |
+|---|---|---|---|---|
+| Vendor Payment Terms (**changed later: no longer free text, see below**) | `payment_terms.days_from_statement` ("Days from Statement / Month End"), `days_from_grn` ("Days from GRN / IML"), `y_days`, `z_days`, `b_days`, `sor_days` | `tot_payment_terms.*` | integer 0-999 | string, max 200 |
+| Business Development Terms | `rebate_lines[*].on_invoice`, `off_invoice`, `monthly`, `quarterly`, `yearly` | `tot_rebate_lines.*` | decimal | string, max 200 |
+| Merchandising Manpower Support | `business_terms.promoters_count` ("No of Promoters") | `tot_business_terms.promoters_count` | integer 0-100000 | string, max 200 |
+
+**Outcome in the Admin repo (read this before the table above):**
+- The six payment-day fields are **not free text** after all: they are dropdowns of SAP payment term codes (`config/tot_payment_terms.php`: B001-B007 -> B days, D000-D180 -> Days from Statement / Month End and Days from GRN / IML, L000-L180 -> SOR days, Y000-Y180 -> Y days, Z000-Z180 -> Z days), stored as the code (`varchar(10)`), served by `GET /masters` -> `payment_term_options`, and **only one of the six may be filled** (server rule + disabled fields and a Reset button in the VOB form and in the Admin edit/review screens). Migration `2026_12_07_000001_payment_term_codes_and_free_text` converts old numbers to codes where a code exists and clears the rest.
+- The five rebate columns and `promoters_count` are strings (max 200) as asked below; `pct_of_purchase` and `half_yearly` stay decimal.
+- Tests: `tests/Feature/PaymentTermsTest.php`; PDF prints the code only.
+
+Not changed (stay numeric): `rebate_lines[*].pct_of_purchase`, `half_yearly`, `growth_slabs.*`, `business_terms.refund_within_days`, `min_shelf_life_percent`.
+Note: `on_invoice`, `off_invoice` and `yearly` are shared by every `rebate_lines` row (Fixed Rebate, Visibility, Logistics, Stock Correction,
+Central Payment, Early Payment, Data Sharing, Ullage), so all of those rows take text in those columns.
+
+**Prompt for the Admin Panel repo:**
+
+```
+VOB now lets vendors type free text (not only numbers) in some TOT fields. Please change the API, database, validation and every screen/export that reads them.
+
+1. Migration (new migration file, do not edit old ones; keep existing data): change these columns to string/varchar(200), nullable, converting existing
+   numbers to their text form ("30" stays "30", 12.50 becomes "12.5" or "12.50" - pick one and keep it):
+   - tot_payment_terms: days_from_statement, days_from_grn, y_days, z_days, b_days, sor_days   (were integer)
+   - tot_rebate_lines: on_invoice, off_invoice, monthly, quarterly, yearly                      (were decimal)
+   - tot_business_terms: promoters_count                                                         (was integer)
+   Leave tot_rebate_lines.pct_of_purchase and half_yearly as decimal. Write a reversible down() only if it cannot lose data; otherwise document that it cannot be reversed.
+   Remove any (int) / (float) / decimal / integer casts for these attributes in the Eloquent models, resources and form requests.
+2. Validation (the schema that is served as `validation` in GET /tots/{id} and used on save): replace the integer / numeric rules for the 12 fields above with
+   ['nullable', 'string', 'max:200']. Keep the TextSanitizer / SanitizeInput middleware in front of them (no HTML, no control characters). Do not accept
+   arrays. Trim, and store "" as NULL.
+3. "Payment terms: at least one of the six day fields" (the `payment_terms.terms` entry in `required_fields`): keep the rule, but "filled" now means a non-empty
+   string after trim (a value of "0" counts as filled). Update the submit check and the error text if it says "number of days".
+4. Everywhere these values are shown or used:
+   - Admin TOT page, buyer / legal / director review screens and the TOT history diff: show the text as typed (escaped), no number_format / %-sign
+     appended; make the input boxes text inputs, not type=number.
+   - PDF / e-sign (eMudhra) document, Word / Excel / CSV exports, listing filters and any report: print the string as is. Remove any arithmetic on these values
+     (totals, "days" calculations, rebate sums); if a report needs a number, show it only when the value is numeric (is_numeric) and otherwise print the text.
+   - SAP / other integrations or webhooks that send these fields: send them as strings, and tell the owner which receiver needs to accept text.
+5. API contract: update docs/API_CONTRACT.md (field list, types and the `validation` example) and the seeded / demo data if it relies on numbers.
+6. Pest tests: each of the 12 fields saves a number ("30"), a phrase ("one promoter in each store", "As per agreement"), 200 characters; refuses 201 characters,
+   an array and markup (<script>); "0" and a phrase both satisfy "at least one payment term"; GET /tots/{id} returns them as strings; the migration
+   keeps the old numeric data as text; the PDF / export renders the phrase.
+```
+
+VOB side (done): the six payment-day boxes, the five rebate columns in Business Development Terms (and the same columns in the other rebate rows), and
+"No of Promoters" are text inputs (max 200 characters, no `min` / `step`); the form no longer rejects words in the browser, and the format check still
+comes from the API `validation` rules, so nothing in VOB changes when the Admin switches the rules. `docs/tot_form_schema.php` (reference copy) is updated.
 
 ---
 

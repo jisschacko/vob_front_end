@@ -51,6 +51,21 @@ class TotPage
         return ! $this->editable() || TotFormMapper::isLocked($path, $this->lockedFields());
     }
 
+    /** Only one of the six Vendor Payment Terms may hold a value: the other five are disabled once one is chosen. */
+    public function paymentTermDisabled(string $path): bool
+    {
+        if (! preg_match('/^payment_terms\.(\w+)$/', $path, $m) || ! in_array($m[1], self::PAYMENT_DAY_FIELDS, true)) {
+            return false;
+        }
+        foreach (self::PAYMENT_DAY_FIELDS as $other) {
+            if ($other !== $m[1] && filled($this->value("payment_terms.$other"))) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     public function isRequired(string $path): bool
     {
         if (preg_match('/^payment_terms\.(\w+)$/', $path, $m) && in_array($m[1], self::PAYMENT_DAY_FIELDS, true)) {
@@ -182,9 +197,11 @@ class TotPage
      */
     public function options(array $spec): array
     {
-        $options = isset($spec['master'])
+        $options = isset($spec['payment_term'])
+            ? $this->masters->paymentTermOptions($spec['payment_term'])
+            : (isset($spec['master'])
             ? $this->masters->options($spec['master'])
-            : array_combine($spec['options'] ?? [], $spec['options'] ?? []);
+            : array_combine($spec['options'] ?? [], $spec['options'] ?? []));
 
         $current = $this->raw($spec['path']);
         if (is_string($current) && $current !== '' && ! isset($options[$current]) && ! $this->isMasked($spec['path'])) {

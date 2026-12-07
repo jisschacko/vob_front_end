@@ -169,7 +169,7 @@ describe('the form page', function () {
         expect($html)->toMatch('/for="f-vendor-details-vendor-name">Vendor Name\s*<span class="req"/')
             ->and($html)->not->toMatch('/for="f-vendor-details-agreement-no">Vendor Agreement No\s*<span class="req"/')
             ->and($html)->toMatch('/for="f-contacts-sales-phone">Sales Contact No\s*<span class="req"/')
-            ->and($html)->toContain('Fill in at least one of the payment day fields');
+            ->and($html)->toContain('Select one of the six payment term fields');
     });
 
     it('hides the GST number asterisk for GST Unregistered vendors', function () {
@@ -465,4 +465,21 @@ it('still renders the GST Regn. No asterisk (hidden) when the Admin did not list
     $registered['required_fields'] = array_values(array_diff($registered['required_fields'], ['vendor_details.gst_regn_no']));
     $missing = app(\App\Services\Tot\SubmitReadiness::class)->missing($registered, true, false);
     expect($missing)->toHaveKey('vendor_details.gst_regn_no');
+});
+
+describe('Vendor Payment Terms dropdowns (API_CONTRACT.md "Vendor Payment Terms")', function () {
+    it('shows six dropdowns of "code - description" from /masters and a Reset button', function () {
+        $html = page()->getContent();
+
+        expect($html)->toContain('D030 - Pay within 30 days')->toContain('Y030 - Y 30 days')->toContain('L030 - SOR 30 days')
+            ->and(substr_count($html, 'data-payment-term>'))->toBe(0)
+            ->and($html)->toContain('data-payment-term-reset');
+    });
+
+    it('disables the other five once one holds a code', function () {
+        $html = page(T::detail(['form' => ['payment_terms' => ['days_from_grn' => null, 'y_days' => 'Y030']]]))->getContent();
+
+        expect($html)->toMatch('/<select[^>]*name="form\[payment_terms\]\[z_days\]"[^>]* disabled/')
+            ->and($html)->not->toMatch('/<select[^>]*name="form\[payment_terms\]\[y_days\]"[^>]* disabled/');
+    });
 });

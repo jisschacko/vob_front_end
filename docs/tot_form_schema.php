@@ -105,8 +105,8 @@ return [
                 'accounting_info_type' => $enum('in:Monthly,Quarterly,Half Yearly,Yearly'),
                 'reconciliation_type' => ['type' => 'string', 'by' => 'buyer', 'rules' => ['string',
                     'in:Merchandise Payable,Merchandise Payable Import,Non-Merchandise Payable,Tenant Payable,Consignment /SOA Vendor Payable,Project Payable']],
-                'days_from_statement' => $int(), 'days_from_grn' => $int(), 'y_days' => $int(),
-                'z_days' => $int(), 'b_days' => $int(), 'sor_days' => $int(),
+                'days_from_statement' => $str(), 'days_from_grn' => $str(), 'y_days' => $str(), // free text since 2026-12
+                'z_days' => $str(), 'b_days' => $str(), 'sor_days' => $str(),
                 'payment_mode' => $enum($modes),
                 'apply_15_day_rule' => ['type' => 'bool', 'rules' => ['boolean']],
                 'bank_guarantee_value' => $str(), 'bank_guarantee_date' => $date(), 'bank_guarantee_expiry' => $date(),
@@ -142,7 +142,7 @@ return [
                 'new_store_support_daily' => $str(1000), 'new_store_support_hyper' => $str(1000),
                 'deduction_mode' => $enum($modes),
                 'base_target' => $enum('in:All Stores,Online,Corporate,New Store'),
-                'promoters_count' => $int(100000),
+                'promoters_count' => $str(), // free text since 2026-12
                 'promoters_sharing_value' => $str(1000),
                 'promoters_payroll' => $enum('in:LuLu,Vendor/Brand'),
                 'promoters_uniform_cost' => $enum('in:LuLu,Vendor/Brand'),
@@ -164,8 +164,8 @@ return [
                 'other_terms:central_payment', 'other_terms:early_payment', 'other_terms:data_sharing', 'other_terms:ullage',
             ],
             'fields' => [
-                'pct_of_purchase' => $dec(), 'on_invoice' => $dec(), 'off_invoice' => $dec(), 'monthly' => $dec(),
-                'quarterly' => $dec(), 'half_yearly' => $dec(), 'yearly' => $dec(),
+                'pct_of_purchase' => $dec(), 'on_invoice' => $str(), 'off_invoice' => $str(), 'monthly' => $str(), // the five text columns: free text since 2026-12
+                'quarterly' => $str(), 'half_yearly' => $dec(), 'yearly' => $str(),
             ],
         ],
 

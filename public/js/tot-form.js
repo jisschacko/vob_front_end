@@ -111,6 +111,23 @@
     });
   }
 
+  // ---- Vendor Payment Terms: only one of the six may be chosen; the others are disabled until Reset ----------------------
+  var termSelects = Array.prototype.slice.call(form.querySelectorAll('select[data-payment-term]'));
+  var termReset = form.querySelector('[data-payment-term-reset]');
+  function syncTerms() {
+    var chosen = termSelects.filter(function (s) { return s.value !== ''; })[0];
+    termSelects.forEach(function (s) { s.disabled = !!chosen && s !== chosen; });
+  }
+  if (termSelects.length) {
+    termSelects.forEach(function (s) { s.addEventListener('change', syncTerms); });
+    if (termReset) {
+      termReset.addEventListener('click', function () {
+        termSelects.forEach(function (s) { s.disabled = false; s.value = ''; });
+        termSelects[0].dispatchEvent(new Event('change', { bubbles: true })); // an empty (null) value is saved for the one that was chosen
+      });
+    }
+  }
+
   // ---- autosave (same call as Save Draft, answered as JSON) -----------------------------------------------------------
   function save() {
     if (saving) return saving;
