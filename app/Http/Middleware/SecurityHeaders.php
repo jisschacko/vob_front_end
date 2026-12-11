@@ -11,6 +11,10 @@ class SecurityHeaders
 {
     public function handle(Request $request, Closure $next): Response
     {
+        // Open redirect (VAPT): back() and a failed validate() send the browser to the Referer header, which an attacker controls. Drop it, so
+        // Laravel's "previous URL" comes from the session (the last page this server showed this user) or falls back to the site root.
+        $request->headers->remove('referer');
+
         $response = $next($request);
 
         $response->headers->set('Cache-Control', 'no-store, private'); // pages carry vendor data
