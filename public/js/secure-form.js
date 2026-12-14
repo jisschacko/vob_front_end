@@ -100,6 +100,8 @@
       sending = false;
       if (submit) submit.disabled = false;
       each(fields, function (f) { f.disabled = false; });
+      var lbl = form.querySelector('[data-submit-label]');
+      if (lbl) lbl.textContent = 'Sign in';
       if (notice) { notice.textContent = text; notice.hidden = !text; }
     }
 
@@ -115,8 +117,24 @@
 
       encrypt(hidden, { f: values, n: hidden.getAttribute('data-secure-nonce') }, function (enc) {
         hidden.value = enc;
-        each(fields, function (f) { f.disabled = true; }); // disabled fields are not posted: only `enc` (and the CSRF token) leaves the browser
-        form.submit();
+        // Like a banking site: a field marked data-secure-show is replaced by the long encrypted value (as hidden password dots) so the vendor can
+        // see that what leaves the browser is not the code; the eye is turned off. A short pause lets it be seen, then the form is posted.
+        var shown = false;
+        each(fields, function (f) {
+          if (!f.hasAttribute('data-secure-show')) return;
+          shown = true;
+          f.removeAttribute('maxlength');
+          f.type = 'password';
+          f.value = enc;
+          var eye = f.parentNode && f.parentNode.querySelector('[data-toggle-password]');
+          if (eye) eye.hidden = true;
+        });
+        var label = form.querySelector('[data-submit-label]');
+        if (shown && label) label.textContent = 'Encrypting securely...';
+        window.setTimeout(function () {
+          each(fields, function (f) { f.disabled = true; }); // disabled fields are not posted: only `enc` (and the CSRF token) leaves the browser
+          form.submit();
+        }, shown ? 900 : 0);
       }, function () {
         fail('We could not securely sign-in using this browser. Please update your browser and try again.');
       });
@@ -124,7 +142,11 @@
 
     // Back / forward cache: bring the form back to a usable state
     window.addEventListener('pageshow', function (e) {
-      if (e.persisted) { hidden.value = ''; fail(''); }
+      if (e.persisted) {
+        hidden.value = '';
+        each(fields, function (f) { if (f.hasAttribute('data-secure-show')) { f.value = ''; f.setAttribute('maxlength', '10'); var eye = f.parentNode && f.parentNode.querySelector('[data-toggle-password]'); if (eye) eye.hidden = false; } });
+        fail('');
+      }
     });
   });
 })();

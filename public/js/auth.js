@@ -10,7 +10,7 @@
     btn.addEventListener('click', function () {
       var hidden = input.type === 'password';
       input.type = hidden ? 'text' : 'password';
-      btn.setAttribute('aria-label', hidden ? 'Hide password' : 'Show password');
+      btn.setAttribute('aria-label', hidden ? 'Hide' : 'Show');
     });
   });
 })();

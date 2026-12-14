@@ -105,7 +105,7 @@
             @if ($page->editable())
                 <button type="submit" class="btn">Save Draft</button>
                 <button type="submit" class="btn btn-warm" formaction="{{ route('tot.submit') }}" data-submit
-                        data-confirm="{{ $page->isResubmission() ? 'Resubmit this Terms of Trade for review?' : 'Submit this Terms of Trade for review? You will not be able to edit it afterwards unless a reviewer sends it back.' }}">{{ $page->isResubmission() ? 'Resubmit' : 'Submit' }}</button>
+                        data-confirm="{{ $page->isResubmission() ? 'Resubmit this Terms of Trade for review? You will not be able to edit it afterwards unless a reviewer sends it back again.' : 'Submit this Terms of Trade for review? You will not be able to edit it afterwards unless a reviewer sends it back.' }}">{{ $page->isResubmission() ? 'Resubmit' : 'Submit' }}</button>
             @endif
             <span id="autosave-status" class="muted" aria-live="polite">
                 @if ($draftSavedAt) Draft saved {{ \Illuminate\Support\Carbon::parse($draftSavedAt)->setTimezone(config('vob.display_timezone'))->format('d-M-Y, h:i A') }} @endif

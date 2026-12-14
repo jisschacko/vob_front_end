@@ -66,6 +66,16 @@ describe('the encrypted sign-in form', function () {
         expect(secureForm('/login', pending: true)[2])->toContain('data-secure-fields="otp"');
     });
 
+    it('hides the code like a password (eye to show) and replaces it with the encrypted value before posting', function () {
+        [, , $html] = secureForm('/login', pending: true);
+
+        expect($html)->toMatch('/<input id="otp" name="otp" type="password"[^>]*data-secure-show/')->toContain('data-toggle-password="otp"')->toContain('data-submit-label');
+        $js = file_get_contents(public_path('js/secure-form.js'));
+        expect($js)->toContain('data-secure-show')->toContain('f.value = enc')->toContain('Encrypting securely')->not->toMatch('/=>|\blet\b|\bconst\b/');
+        $this->flushSession();
+        expect(secureForm()[2])->not->toContain('data-secure-show'); // the e-mail step stays a normal e-mail field
+    });
+
     it('can fall back to the bundled pure-JS library when the browser has no WebCrypto (Internet Explorer 11), same-origin and pinned', function () {
         [, , $html] = secureForm();
 

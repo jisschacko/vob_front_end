@@ -177,7 +177,9 @@ describe('reviewer return (5B/5C)', function () {
         $html = $this->withSession(T::session())->get('/home')->getContent();
 
         expect(strpos($html, 'Second return'))->toBeLessThan(strpos($html, 'First return'))
-            ->and($html)->toMatch('/data-submit[^>]*>\s*Resubmit\s*<\/button>/s');
+            ->and($html)->toMatch('/data-submit[^>]*>\s*Resubmit\s*<\/button>/s')
+            // Resubmit asks for the same confirmation as Submit (tot-form.js shows data-confirm in window.confirm before the form posts)
+            ->and($html)->toMatch('/data-submit\s+data-confirm="Resubmit this Terms of Trade for review\? You will not be able to edit it afterwards unless a reviewer sends it back again\."/');
     });
 });
 

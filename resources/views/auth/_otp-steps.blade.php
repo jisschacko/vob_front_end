@@ -29,12 +29,18 @@
         @include('auth._secure', ['secureFields' => 'otp'])
         <div class="auth-field">
             <label for="otp">Sign-in code</label>
-            <input id="otp" name="otp" type="text" inputmode="numeric" pattern="[0-9]*" placeholder="6-digit code" required autofocus autocomplete="one-time-code" maxlength="10" spellcheck="false">
+            <div class="auth-pwd">
+                {{-- Hidden like a password while typing (eye to show); on Sign in the browser replaces it with the encrypted value before posting (secure-form.js) --}}
+                <input id="otp" name="otp" type="password" class="has-toggle" inputmode="numeric" placeholder="6-digit code" required autofocus autocomplete="one-time-code" maxlength="10" spellcheck="false" data-secure-show>
+                <button type="button" class="auth-toggle" data-toggle-password="otp" aria-label="Show code" hidden>
+                    <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+                </button>
+            </div>
             @if ($errors->first('otp') || $errors->first('email'))<p class="auth-error" role="alert">{{ $errors->first('otp') ?: $errors->first('email') }}</p>@endif
         </div>
 
         <button type="submit" class="auth-submit">
-            <span>Sign in</span>
+            <span data-submit-label>Sign in</span>
             @include('auth._arrow')
         </button>
     </form>
