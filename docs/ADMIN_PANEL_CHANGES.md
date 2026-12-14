@@ -573,7 +573,7 @@ header, the decoy body, the 404 for a bad envelope, the identical 401 for every 
 "Unblock vendor sign-in", token lifetime (30 min idle / 8 h absolute), `api_logs` redaction, rate limits. Admin Panel users (staff) keep their passwords: this
 only concerns vendor accounts.
 
-**Admin repo notes (done):** run `php artisan migrate` (creates `vendor_login_otps`, makes `users.password` nullable and empties it for vendors, drops `vendor_password_resets`). Existing vendor access tokens may be revoked once with `DELETE FROM api_tokens` if you want everyone to sign in again with a code. New `.env` keys `VOB_OTP_TTL_MINUTES`, `VOB_OTP_LENGTH`, `VOB_OTP_MAX_ATTEMPTS`, `VOB_OTP_RESEND_SECONDS`, `VOB_OTP_MAX_PER_HOUR`, `VOB_OTP_MAX_PER_IP_HOUR` (all optional, see ENV_SETTINGS.md); `TOT_DEMO_VENDOR_PASSWORD` and `TOT_DEMO_FORCE_PASSWORD_CHANGE` are gone. The code mail is sent straight after the answer, so no queue worker is needed for it. The 20-per-hour per-IP limit is effectively platform-wide because VOB is the only caller; raise `VOB_OTP_MAX_PER_IP_HOUR` if it is too tight. A daily `vendor-otp:purge` job deletes code records older than 2 days (the scheduler is already required). Postman, `api:auth-header` (`otp-request`, `login`), API_CONTRACT.md and SECURITY_CONTROLS.md are updated.
+**Admin repo notes (done):** run `php artisan migrate` (creates `vendor_login_otps`, makes `users.password` nullable and empties it for vendors, drops `vendor_password_resets`). Existing vendor access tokens may be revoked once with `DELETE FROM api_tokens` if you want everyone to sign in again with a code. New `.env` keys `VOB_OTP_TTL_MINUTES`, `VOB_OTP_LENGTH`, `VOB_OTP_MAX_ATTEMPTS`, `VOB_OTP_RESEND_SECONDS`, `VOB_OTP_MAX_PER_HOUR`, `VOB_OTP_MAX_PER_IP_HOUR` (all optional, see ENV_SETTINGS.md); `TOT_DEMO_VENDOR_PASSWORD` and `TOT_DEMO_FORCE_PASSWORD_CHANGE` are gone. The code mail is sent straight after the answer, so no queue worker is needed for it. (Per-IP limit removed again, see item 18.) A daily `vendor-otp:purge` job deletes code records older than 2 days (the scheduler is already required). Postman, `api:auth-header` (`otp-request`, `login`), API_CONTRACT.md and SECURITY_CONTROLS.md are updated.
 
 This changes the API and the database, so it needs the Admin repo first. VOB builds its pages afterwards (see "VOB side" at the end).
 
@@ -680,6 +680,66 @@ redirect in `AuthController` / `AdminSession`; add a throttled `POST /otp/reques
 
 ---
 
+## 18. Sign-in code limits: genuine vendors get blocked; "Unblock" must clear every OTP limit - Status: DONE in the Admin repo (no migration; change VOB_OTP_MAX_PER_HOUR=10 in .env and delete VOB_OTP_MAX_PER_IP_HOUR; decisions below)
+
+**What happened:** a genuine vendor who typed correct codes several times saw "Please wait, try again in 1427 seconds." That is the **5 codes per e-mail per hour**
+limit (`VOB_OTP_MAX_PER_HOUR`): every "Send code" counts, even when the vendor signs in successfully with it, so a few normal sign-ins (or one sign-in
+after a resend) lock the vendor out for up to an hour. The Admin's **Unblock vendor sign-in** (User Administration > Vendors,
+`/users?role=vendor`) only clears the wrong-code lockout (5 failures in 15 minutes). It must clear **all** the sign-in limits, and the limits themselves
+should not punish genuine vendors.
+
+Also note: VOB is the only caller, so every request comes from one IP. `VOB_OTP_MAX_PER_IP_HOUR` (default 20) is therefore a **platform-wide** cap: 20 code
+requests an hour for ALL vendors together. At a busy time (many vendors invited the same morning) it blocks everyone. It needs a much higher default and an
+Admin reset.
+
+**Prompt for the Admin Panel repo:**
+
+```
+Vendor sign-in with an e-mailed code (entry 17) blocks genuine vendors. Please change the limits and the Admin "Unblock vendor sign-in" action.
+
+1. Unblock clears EVERY sign-in limit of that vendor, in one click (same button, same permission, same places: User Administration > Vendors
+   /users?role=vendor and the TOT page of the vendor's TOT). It must reset, for that vendor's e-mail:
+   - the wrong-code lockout counter (5 failures in 15 minutes) and any lock flag / timestamp,
+   - the per-e-mail "codes requested per hour" counter (VOB_OTP_MAX_PER_HOUR) and the 60-second resend cooldown (VOB_OTP_RESEND_SECONDS),
+   - the attempt counter of the active code (VOB_OTP_MAX_ATTEMPTS) and the active code itself (cancel it: the vendor asks for a new one),
+   - any other counter keyed by this vendor (rate limiter keys, cache keys, DB rows). Find them all (grep the limiter / cache keys used by
+     POST /vendor/otp/request and POST /vendor/login) and clear them in one service method, e.g. VendorSignInLimits::reset($vendor), used by the button,
+     so a new limit added later is added in one place.
+   After the unblock the vendor's very next "Send code" and sign-in work. The success message names what was cleared ("Sign-in unblocked: wrong-code
+   lock, code request limit and the active code were reset."). Keep the activity_logs entry (who unblocked whom, when, which limits were active).
+
+2. Show WHY a vendor is blocked, so the Admin knows when to unblock: on the vendor row / detail show a badge "Blocked: too many wrong codes (until HH:MM)"
+   or "Blocked: too many code requests (until HH:MM)", and enable the Unblock button whenever ANY of the limits is active (not only the wrong-code lock).
+   Today the button must also appear for the code-request limit; add a small "Limits" panel with the current counts (requests this hour: n of 5,
+   wrong tries on the active code: n of 5, resend wait: n s). Never show the code.
+
+3. Do not count successful sign-ins against the vendor. On a successful POST /vendor/login:
+   - reset the per-e-mail "codes requested this hour" counter and the wrong-code failure counter for that e-mail (a vendor who signed in properly is
+     genuine; they must be able to sign in again later the same hour, for example after the 30-minute idle session ends),
+   - keep the resend cooldown (60 s) only as long as no code was used.
+   Raise the defaults: VOB_OTP_MAX_PER_HOUR from 5 to 10, keep the 60-second resend wait, keep VOB_OTP_MAX_ATTEMPTS = 5 per code.
+
+4. The per-IP cap (VOB_OTP_MAX_PER_IP_HOUR): VOB is the only calling IP, so this is a platform-wide limit. Raise the default to 600 per hour (it is a
+   safety net against a flood, not a per-vendor control; the per-e-mail limits protect individual vendors) and make it count only requests for e-mail
+   strings that do NOT belong to an active vendor plus requests above the per-e-mail limit, OR drop it and rely on the per-e-mail limits plus the
+   VOB-side throttle (decide, document the choice). Add an Admin action "Reset sign-in limits for all vendors" (Admin only, confirm dialog, written to
+   activity_logs) that clears every OTP / sign-in counter for everybody, for the day the platform-wide cap is hit. Do the same for any limit keyed by IP.
+
+5. The 429 answer keeps its shape { "error": "too_many_attempts", "retry_after": <seconds> } and its neutral behaviour (same for unknown e-mails). Add a
+   "limit" field ONLY if it does not reveal whether the e-mail exists (it must not): do not add it. VOB keeps showing "Please wait, try again in N seconds."
+
+6. Docs and tests: update docs/ENV settings (new defaults) and docs/API_CONTRACT.md (the limits bullet of POST /vendor/otp/request and the 429 text of POST
+   /vendor/login: "an Admin can clear every sign-in limit at once from User Administration > Vendors or the TOT page"). Pest tests: request 5 (now 10) codes
+   to hit the limit, assert 429, Admin unblock, assert the next request returns 200; wrong-code lock plus request limit are both cleared by one unblock;
+   a successful login resets the hourly request counter; unblocking one vendor does not affect another; "reset for all vendors" clears every vendor and
+   needs the Admin role; non-Admin gets 403/404; activity_logs entries exist; the Admin screen shows the badge and the counts.
+```
+
+**VOB side:** nothing to change; VOB already shows "Please wait, try again in N seconds." for a 429 and shows the 15-minute message for the wrong-code lock.
+After the Admin is done VOB can also show the vendor a hint ("Contact your Lulu buyer if this continues"); say if you want it.
+
+---
+
 ## 5. Demo run-book (both apps on one machine)
 
 **Admin Panel `.env`** (names as above; values are yours): `APP_URL=http://127.0.0.1:8000`, `VOB_URL=http://127.0.0.1:8001`, `VOB_ALLOWED_IPS=127.0.0.1`,
@@ -703,3 +763,5 @@ The VOB `api_logs` table shows every call (signed, secrets redacted, account num
 ## Adding new entries
 
 Append a new numbered section above this one with: why VOB needs it, the Admin-side prompt in a code block, and a status line.
+
+**Admin repo notes for item 18 (done):** (1) One class `App\Support\VendorSignInLimits` (`status`, `reset`, `resetAll`, `succeeded`) holds every per-vendor limit; Unblock calls `reset`, which clears the wrong-code counter, the hourly request counter, the 60-second wait and cancels the active code (its attempt counter goes with it). The success message names what was reset and `activity_logs` records which limits were active. (2) Vendors list and the TOT page show "Blocked: too many wrong codes / too many code requests (until HH:MM)", the Unblock button appears for either limit, and each vendor row shows codes this hour n/10, wrong tries n/5 and the resend wait; the code is never shown. (3) A successful sign-in clears the wrong-code and hourly counters and the resend wait. `VOB_OTP_MAX_PER_HOUR` default is now 10. (4) **Decision: the per-IP cap is dropped** (config, env and docs): VOB is the only caller, so any per-IP number is platform-wide; the per-e-mail limits protect individual vendors (they are counted for unknown addresses too). Added the Admin action "Reset sign-in limits for all vendors" (vendors list, confirm dialog, `activity_logs` entry `vendor.signin_limits_reset_all`). (5) The 429 answer is unchanged.
