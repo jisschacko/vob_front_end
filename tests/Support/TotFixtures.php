@@ -14,12 +14,12 @@ class TotFixtures
     public const TOKEN = 'ACCESS-TOKEN-0123456789-0123456789-0123456789-0123456789-abcd';
 
     /** A browser session that is signed in against the fake Admin. */
-    public static function session(bool $mustChange = false): array
+    public static function session(): array
     {
         return [
             'admin_api.link' => ['token' => 'LINK-TOKEN-VALUE-0123', 'vendor_name' => 'Acme Foods Pvt Ltd', 'email_hint' => 's***@a***.com', 'financial_year' => '2026-27', 'type' => 'new', 'first_time_login' => false],
             'admin_api.token' => self::TOKEN,
-            'admin_api.user' => ['id' => 'USERPUBLICID0001', 'name' => 'Acme', 'must_change_password' => $mustChange],
+            'admin_api.user' => ['id' => 'USERPUBLICID0001', 'name' => 'Acme'],
             'admin_api.tot' => ['id' => self::TOT_ID, 'vendor_name' => 'Acme Foods Pvt Ltd', 'financial_year' => '2026-27'],
             'admin_api.started_at' => time(),
             'admin_api.last_seen' => time(),

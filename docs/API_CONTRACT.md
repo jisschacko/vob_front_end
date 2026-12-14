@@ -7,7 +7,7 @@ Implementation: `routes/api.php`, `app/Http/Controllers/Api/V1/`, `app/Services/
 
 - Base URL: the Admin Panel (private network), prefix `/api/v1`. Only the VOB server's egress IP (`VOB_ALLOWED_IPS`) may reach `/api/*`; this is the only IP allow-list the app enforces (the web UI has none and is kept internal at network level).
 - **Anything that fails the gate returns a plain `404`** (wrong IP, missing/invalid signature, replayed nonce, malformed credential envelope). VOB must treat a `404` on login as "request rejected", not as "no such resource".
-- Every call is logged in Admin `api_logs` (passwords, tokens, the encrypted header and bank/PAN/GST numbers are redacted or masked). VOB must log its own calls to its own `api_logs` the same way.
+- Every call is logged in Admin `api_logs` (sign-in codes, tokens, the encrypted header and bank/PAN/GST numbers are redacted or masked). VOB must log its own calls to its own `api_logs` the same way.
 - All responses are JSON. VOB sends `Accept: application/json` and `Content-Type: application/json`.
 
 ## 2. Request signing (every call, including login)
@@ -31,19 +31,18 @@ payload = METHOD . "\n" . PATH . "\n" . TIMESTAMP . "\n" . NONCE . "\n" . sha256
 $sig = hash_hmac('sha256', implode("\n", [strtoupper($method), $path, $ts, $nonce, hash('sha256', $body)]), $secret);
 ```
 
-## 3. Bearer token (every call except `links/resolve` and `vendor/login`)
+## 3. Bearer token (every call except `links/resolve`, `vendor/otp/request` and `vendor/login`)
 
 `Authorization: Bearer <access_token>` from login. The token identifies the vendor; every endpoint only ever returns that vendor's own TOTs (someone else's TOT id is a `404`).
 
 - Opaque, 64 characters, stored hashed. One live token per vendor (a new login ends the old session).
-- Idle lifetime 30 min (each use extends it), absolute lifetime 8 h. When it expires VOB must send the vendor back to login (VOB never stores the vendor's password).
+- Idle lifetime 30 min (each use extends it), absolute lifetime 8 h. When it expires VOB must send the vendor back to login (VOB stores no credentials at all: vendors have no password).
 - Missing/invalid/expired: `401 {"error":"unauthenticated"}`.
-- While `must_change_password` is true every endpoint except `vendor/me`, `vendor/logout` and `vendor/password` returns `403 {"error":"password_change_required"}`.
 - Throttled to 240 requests/min per vendor (`429`).
 
 ## 4. Credentials: encrypted `X-Auth-Data` header
 
-Passwords never go in a body. Login and password change send them in `X-Auth-Data`; the JSON **body is ignored**, so VOB sends random decoy data in it (e.g. `{"username":"<random>","password":"<random>"}`).
+Vendors have **no password**. The e-mail address and the sign-in code never go in a body: `vendor/otp/request` and `vendor/login` send them in `X-Auth-Data`; the JSON **body is ignored**, so VOB sends random decoy data in it (e.g. `{"username":"<random>","password":"<random>"}`).
 
 Keys (owner generated, see DEVELOPMENT_PLAN.md 5C): Admin holds the RSA **private** key, VOB holds the **public** key (`vob_public.pem`) and its key id (`ADMIN_API_RSA_KEY_ID`, e.g. `k1`).
 
@@ -70,61 +69,49 @@ $header = rtrim(strtr(base64_encode(json_encode(['kid'=>$kid,'ek'=>base64_encode
 
 **`POST /links/resolve`**  body `{ "token": "<the value after /onboard/ in the invitation link>" }`
 200 `{ "valid": true, "financial_year": "2026-27", "type": "new|renew", "vendor_name": "...", "email_hint": "s***@a***.com", "first_time_login": true }`
-`first_time_login` = true for a brand-new vendor (signs in with the emailed temporary password); false for an existing vendor (own password).
+`first_time_login` = true until the vendor's first successful sign-in, false afterwards (use it for the wording: "Enter your e-mail, we will send you a code").
 422 `{ "valid": false, "error": "link_invalid" }` - tampered, expired, or replaced by a newer invitation. Show "Ask your Lulu contact to resend the invitation".
 
-**`POST /vendor/login`**  header `X-Auth-Data` with `{ "email": "...", "password": "...", "link_token": "<optional>" }`
+Vendors sign in in two steps: **ask for a code**, then **sign in with the code**. There is no password, no forgot-password and no password change any more.
+
+**1. `POST /vendor/otp/request`**  header `X-Auth-Data` with `{ "email": "...", "link_token": "<optional>" }` (body = decoy, ignored)
+- **Always** 200 `{ "message": "If the address belongs to a vendor account, a sign-in code has been sent to it.", "expires_in": 600, "resend_after": 60 }`: identical for an unknown address, an inactive vendor, a staff account and a link that is not the vendor's, so nobody can find out which e-mails exist. Show the message as is, never "e-mail not found". `expires_in` and `resend_after` are in seconds (the Admin's `.env` can change them: use the values returned, do not hard-code 600 / 60).
+- For an active vendor the Admin e-mails a one-time numeric code (6 digits by default) valid for 10 minutes. Asking again replaces the code: **only the newest code works**. The code is never returned by the API and is stored hashed.
+- Limits (all counted per e-mail string whether it exists or not): 1 code per **60 seconds** per e-mail, **5 per hour** per e-mail, **20 per hour** per calling IP. Over a limit: `429 { "error": "too_many_attempts", "retry_after": <seconds> }`. Show "Please wait, try again in N seconds" and disable the Resend button for `resend_after` after every request. (VOB is the only calling IP, so the per-IP cap is in effect platform-wide; it is a setting, see ENV_SETTINGS.md.)
+- 404 for a bad / missing / stale / replayed envelope or a missing e-mail.
+
+**2. `POST /vendor/login`**  header `X-Auth-Data` with `{ "email": "...", "otp": "123456", "link_token": "<optional>" }`
 200
 ```json
 { "access_token": "...64 chars...", "token_type": "Bearer", "expires_in": 1800,
-  "user": { "id": "<public id>", "name": "...", "email": "...", "must_change_password": true },
+  "user": { "id": "<public id>", "name": "...", "email": "..." },
   "tot": { "id": "...", "tot_number": 12, "financial_year": "2026-27", "type": "new", "vendor_name": "...", "status": "pending_vendor", "status_label": "Pending with vendor", "editable": true, "submitted_at": null },
   "tots": [ { "id": "...", "tot_number": 12, "financial_year": "2026-27", "type": "new", "vendor_name": "...", "status": "pending_vendor", "status_label": "Pending with vendor", "editable": true, "submitted_at": null } ] }
 ```
-`tot` is the TOT behind `link_token` (null when no link). A valid link on a TOT in "TOT Initiated" moves it to **Pending with vendor**. `tots` is always returned: every TOT of the vendor, newest first, same rows as `GET /tots` (see "Returning vendors" below).
-401 `invalid_credentials` (identical for wrong password / unknown / inactive / internal accounts) - 429 `too_many_attempts` after 5 failures (15 min; one counter per vendor email, the VOB IP is not part of the key; an Admin can clear it at once from User Administration > Vendors or the TOT page, which also lets the next login through) - 422 `link_invalid` (credentials were right, link wrong/for another vendor; no token issued) - 404 bad envelope.
+`user.must_change_password` no longer exists. `tot` is the TOT behind `link_token` (null when no link). A valid link on a TOT in "TOT Initiated" moves it to **Pending with vendor**. `tots` is always returned: every TOT of the vendor, newest first, same rows as `GET /tots` (see "Returning vendors" below). A code can be used **once**.
+401 `invalid_credentials` - one identical answer for a wrong, expired, already used or missing code and for unknown / inactive / staff accounts; never say which part was wrong. A single code is cancelled after **5 wrong tries** (ask for a new one). 429 `too_many_attempts` after 5 failures per e-mail in 15 minutes (one counter per vendor e-mail, the VOB IP is not part of the key; an Admin can clear it at once from User Administration > Vendors or the TOT page, which also cancels the active code). 422 `link_invalid` (code right, link wrong / for another vendor; no token issued and the code is **not** used up). 404 bad envelope.
 
 ### Returning vendors: a login page without the invitation link
 
-The invitation link is only needed for the **first** sign-in (temporary password, "TOT Initiated" -> "Pending with vendor"). Add a normal **login page** (for example `/login`) that vendors can use at any time:
+The invitation link is only needed for the **first** sign-in ("TOT Initiated" -> "Pending with vendor"). Add a normal **login page** (for example `/login`) that vendors can use at any time:
 
-1. Fields: email and password. Call **`POST /vendor/login`** exactly as above (`X-Auth-Data` = `{ "email", "password" }`) and **leave `link_token` out**. No other endpoint, header or setting is needed; the first-login flow with the link stays as it is.
-2. On 200 you get the `access_token`, `user` and **`tots`** (`tot` is `null` without a link). If `user.must_change_password` is `true` (temporary password) send the vendor to the change-password page first: every other call answers 403 `password_change_required` until `POST /vendor/password` succeeded.
+1. Step 1: an e-mail field. Call **`POST /vendor/otp/request`** with `X-Auth-Data` = `{ "email" }` (no `link_token`) and always show the neutral message, then the code field with a Resend button (disabled for `resend_after` seconds).
+2. Step 2: the code field. Call **`POST /vendor/login`** with `X-Auth-Data` = `{ "email", "otp" }` and **leave `link_token` out**. On 200 you get the `access_token`, `user` and **`tots`** (`tot` is `null` without a link).
 3. Then choose the TOT: no entry in `tots` -> "No Terms of Trade yet, contact your Lulu buyer"; one entry -> open it; several -> a list of `financial_year`, `type`, `status_label` and `editable`, newest first (the same rows `GET /tots` returns later). Open the chosen one with `GET /tots/{id}` (which moves a TOT in "TOT Initiated" to "Pending with vendor"). `editable = false` TOTs (with a reviewer or approved) open read-only with the tracker and the reviewer comments.
-4. Errors are the same as for the link sign-in, and deliberately identical for wrong password, unknown, inactive and internal accounts: 401 `invalid_credentials`, 429 `too_many_attempts` (5 failures per email in 15 minutes; an Admin can unblock the vendor), 404 for a bad / replayed / stale `X-Auth-Data`. Do not tell the vendor which part was wrong. `link_invalid` (422) only exists for the link sign-in.
-5. A vendor who never signed in can also use this page with the emailed temporary password; the link sign-in remains the documented first-login path.
-6. The session is the same bearer token (30 minutes idle, 8 hours absolute); when it ends, send the vendor back to this login page.
+4. Errors are deliberately identical for every kind of failure: 401 `invalid_credentials` ("The code is not correct or has expired"), 429 `too_many_attempts`, 404 for a bad / replayed / stale `X-Auth-Data`. Do not tell the vendor which part was wrong. `link_invalid` (422) only exists for the link sign-in.
+5. The session is the same bearer token (30 minutes idle, 8 hours absolute); when it ends, send the vendor back to this login page.
 
-Postman: **1. Before login > Login - returning vendor (email + password only, no link)**. Header for it: `php artisan api:auth-header login <email> <password>` (no `--link`).
+The link sign-in is the same two calls with `link_token` added to both (`vendor/otp/request` ignores a link that is not the vendor's, like an unknown address).
 
-### Forgot password
+Audit and logs: the Admin records `vendor.otp_requested`, `vendor.otp_failed` and `vendor.login` in `activity_logs` (never the code) and redacts `X-Auth-Data` and any `otp` field in `api_logs`. Demo: with `TOT_SKIP_THIRD_PARTY=true` the e-mail goes to the log mailer, and with `TOT_DEMO_SHOW_LINK=true` the code is also written to `storage/logs/laravel.log` on its own line (never in production).
 
-VOB has no user store; the Admin owns the whole reset (token, email, password rules). Two calls, both **before login** (signature only, no bearer), credentials only in the encrypted `X-Auth-Data` header, JSON body is a decoy and ignored, exactly like `POST /vendor/login`.
-
-**1. `POST /vendor/password/forgot`**  `X-Auth-Data` = `{ "email": "..." }`
-- **Always** `200 { "message": "If the address belongs to a vendor account, an email with a reset link has been sent." }`: identical for an unknown address, an inactive vendor and an internal (non-vendor) account, so nobody can discover which emails exist. Show that message as is ("If the address belongs..."), never "email not found". The Admin does the same work either way.
-- For an active vendor the Admin creates a single-use random token (only its hash is stored), valid **60 minutes**, replacing any earlier unused token, and emails `{VOB_URL}/reset-password/{token}` (`VOB_URL` = the Admin's `.env` value, so it must be the VOB base URL). The email says the link expires in 60 minutes and can be ignored. The token is never returned by the API.
-- Rate limit: **3 per email per hour and 20 per IP per hour**: `429 { "error": "too_many_attempts", "retry_after": <seconds> }` (show a neutral "Too many requests, try again later").
-- 404 for a bad / missing / stale / replayed envelope (same as login).
-
-**2. `POST /vendor/password/reset`**  `X-Auth-Data` = `{ "token": "<from the link>", "new_password": "..." }`
-- 200 `{ "message": "..." }`: the password is changed, the token is consumed, `must_change_password` becomes `false`, **every access token of the vendor is revoked** and any sign-in lockout is cleared. Send the vendor to the login page (they are not signed in).
-- 422 `{ "error": "token_invalid" }` for a wrong, already used or expired token - one error for all three ("This link is invalid or has expired. Ask for a new one", with a link back to the forgot-password page).
-- 422 `{ "message", "errors": { "new_password": ["..."] } }` for a weak password: >= 10 chars, upper and lower case, a number and a symbol (same rules as `POST /vendor/password`). **The token is not consumed**, so the vendor can type another password on the same page.
-- Rate limit: **10 attempts per IP per hour** (429 `too_many_attempts`).
-- 404 for a bad envelope or a missing `token`.
-
-**VOB pages**: `/login` gets a "Forgot password?" link; `/forgot-password` (email field -> call 1 -> always show the neutral message); `/reset-password/{token}` (new password + confirm, the confirm check is VOB's; call 2 with the token from the URL; on success go to `/login` with "Password changed"; on `token_invalid` show the expired-link message). Do not log or display the token anywhere else, and remove it from the browser URL / history after the call if you can.
-
-Audit and logs: the Admin records `vendor.password_reset_requested`, `vendor.password_reset_completed` and `vendor.password_reset_failed` in `activity_logs` (never the token or the password) and redacts `X-Auth-Data` in `api_logs`. Demo: with `TOT_SKIP_THIRD_PARTY=true` the email goes to the log mailer, and with `TOT_DEMO_SHOW_LINK=true` the link is also written to `storage/logs/laravel.log` on its own line. Postman: **1. Before login > Forgot password** and **Reset password**; headers: `php artisan api:auth-header forgot <email>` and `php artisan api:auth-header reset <token> <new password>`.
-
+Postman: **1. Before login > Request sign-in code** and **Login with code** (and the returning-vendor variant). Headers: `php artisan api:auth-header otp-request <email> [--link=<token>]` and `php artisan api:auth-header login <email> <otp> [--link=<token>]`.
 ### After login (signature + bearer)
 
 | Method & path | Purpose |
 |---|---|
 | `GET /vendor/me` | `{ "user": {...} }` |
 | `POST /vendor/logout` | ends the session |
-| `POST /vendor/password` | header `X-Auth-Data` `{ "current_password", "new_password" }`; 422 with `errors.current_password` / `errors.new_password`; other sessions end. Rules: >= 10 chars, upper+lower case, number, symbol, different from current |
 | `GET /masters` | dropdown data, **by code**, active only: `vendor_accounting_groups[{code,name}]`, `states`, `regions`, `company_codes[{code,name,city}]`, `purchase_orgs[{code,description}]`, `categories`, `deliverable_assets`, and **`payment_term_options`** (the Vendor Payment Terms dropdowns, see "Vendor Payment Terms" below): `{ "days_from_statement": [{code,description}], "days_from_grn": [...], "y_days": [...], "z_days": [...], "b_days": [...], "sor_days": [...] }` |
 | `GET /tots` | `{ "data": [ summary, ... ] }` the vendor's TOTs |
 | `GET /tots/{id}` | full TOT (below). First open of a TOT in "TOT Initiated" -> "Pending with vendor"; a renewal is prefilled |
@@ -344,12 +331,11 @@ When the Director approves a TOT the Admin Panel generates the Business Developm
 
 ## 7. Login flow for VOB
 
-1. Vendor opens `{VOB_URL}/onboard/{token}` from the email.
-2. VOB calls `POST /links/resolve`; shows the sign-in page ("Enter the temporary password from your email" when `first_time_login`).
-3. VOB calls `POST /vendor/login` with the credentials and the link `token` as `link_token`. Keep the `access_token` **server-side only** (session), never in browser JavaScript.
-4. If `user.must_change_password`: show the change-password page -> `POST /vendor/password`.
+1. Vendor opens `{VOB_URL}/onboard/{token}` from the e-mail.
+2. VOB calls `POST /links/resolve`; shows the sign-in page ("Enter your e-mail, we will send you a code").
+3. VOB calls `POST /vendor/otp/request` (e-mail + `link_token`), shows the neutral message and the code field.
+4. VOB calls `POST /vendor/login` with the e-mail, the code and the link `token` as `link_token`. Keep the `access_token` **server-side only** (session), never in browser JavaScript.
 5. Load `GET /masters` and `GET /tots/{tot.id}`; autosave with `PUT .../draft`; upload to S3 + register documents; run Cashfree and report `POST .../bank-verification`; `POST .../submit`.
-
 ## 8. TOT_Main_Form.html (current form) - what changed from the earlier Lulu_TOT_Form.html
 
 - **Payment Mode**, **Lulu Receipt Terms > Mode** and **Deduction Mode** all use one list: `RTGS Payment`, `ePayment`, `Bank Transfer`, `Manual Check`, `RTGS/NEFT Payment H2H` (the old Cheque/RTGS/Cash/Debit/Others/Cash/UPI values are rejected).
@@ -365,6 +351,8 @@ When the Director approves a TOT the Admin Panel generates the Business Developm
 - Cashfree Reverse Penny Drop is run by VOB; Admin trusts the signed result.
 
 ## 10. Open tasks for the VOB front end
+
+- **Vendor sign-in with an e-mailed code (ADMIN_PANEL_CHANGES.md item 17; contract above, "Before login").** Vendors have no password any more. Replace the password field of the sign-in page by: e-mail -> `POST /vendor/otp/request` (neutral message, Resend disabled for `resend_after` s, 429 message with `retry_after`) -> code field -> `POST /vendor/login` `{ email, otp, link_token? }`. Remove the change-password page and the forgot / reset-password pages and routes, and every use of `must_change_password` / `password_change_required`. Use `first_time_login` only for wording. Never show which part of a sign-in was wrong.
 
 - **No past dates (contract above, "No past dates in any date field").** Set `min` = today on every date input of the TOT form (Business Agreement Period From / To, Bank Guarantee date and expiry, Security Cheque date and expiry, signatory date), clear and explain a typed past date, and show the 422 message under the field. A date already saved may be left unchanged. Admin-only exemption lives in the Admin Panel, there is nothing to build for it in VOB.
 

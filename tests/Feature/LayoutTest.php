@@ -65,7 +65,7 @@ it('draws the sign-in pages in the PartnerOne design, with no inline script or s
     foreach (['css/auth.css', 'images/lulu-emblem.png', 'images/lulu-logo.png', 'js/auth.js'] as $asset) {
         expect(public_path($asset))->toBeFile();
     }
-})->with(['/login', '/forgot-password', '/sign-in']);
+})->with(['/login', '/sign-in']);
 
 it('serves the landing page with hardening headers and no inline script', function () {
     $response = $this->get('/');

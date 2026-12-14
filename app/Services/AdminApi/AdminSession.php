@@ -63,7 +63,7 @@ class AdminSession
         return $this->token() !== null;
     }
 
-    /** @return array<string,mixed> id, name, email, must_change_password */
+    /** @return array<string,mixed> id, name, email */
     public function user(): array
     {
         return session(self::USER, []);
@@ -74,14 +74,31 @@ class AdminSession
         return $this->user()['id'] ?? null;
     }
 
-    public function mustChangePassword(): bool
+    // ---- Sign-in code step: which e-mail a code was asked for (server-side only, never in a URL) ------------------------------
+
+    private const OTP = 'otp.pending';
+
+    /** @param  int  $resendAfter  seconds until another code may be requested (from the Admin's answer) */
+    public function rememberOtpRequest(string $email, int $resendAfter, int $expiresIn): void
     {
-        return (bool) ($this->user()['must_change_password'] ?? false);
+        session()->put(self::OTP, [
+            'email' => $email,
+            'resend_at' => time() + max(0, $resendAfter),
+            'expires_at' => time() + max(0, $expiresIn),
+        ]);
     }
 
-    public function markPasswordChanged(): void
+    /** @return array{email:string,resend_at:int,expires_at:int}|null */
+    public function otpRequest(): ?array
     {
-        session()->put(self::USER.'.must_change_password', false);
+        $pending = session(self::OTP);
+
+        return is_array($pending) && isset($pending['email']) ? $pending : null;
+    }
+
+    public function forgetOtpRequest(): void
+    {
+        session()->forget(self::OTP);
     }
 
     /** @return list<array<string,mixed>> every TOT of the vendor (login answer / GET /tots), newest first */
@@ -174,7 +191,7 @@ class AdminSession
     /** Drop the token and vendor data (logout, 401, expiry). */
     public function forget(): void
     {
-        session()->forget([self::TOKEN, self::USER, self::TOT, self::TOTS, self::STARTED, self::SEEN, self::CHECKS]);
+        session()->forget([self::TOKEN, self::USER, self::TOT, self::TOTS, self::STARTED, self::SEEN, self::CHECKS, self::OTP]);
         session()->regenerate();
     }
 }

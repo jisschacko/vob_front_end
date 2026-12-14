@@ -7,7 +7,7 @@ use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
-/** Pages for a signed-in vendor. While the password must be changed, nothing else is reachable (Admin enforces it too). */
+/** Pages for a signed-in vendor: a live Admin API session that has not been idle or open too long. */
 class EnsureVendorSession
 {
     public function __construct(private readonly AdminSession $session) {}
@@ -28,10 +28,6 @@ class EnsureVendorSession
             return redirect()->route($this->session->loginRoute())->with('status', 'Your session has ended. Please sign in again.');
         }
         $this->session->touch();
-
-        if ($this->session->mustChangePassword() && ! $request->routeIs('password.*', 'logout')) {
-            return redirect()->route('password.edit');
-        }
 
         return $next($request);
     }

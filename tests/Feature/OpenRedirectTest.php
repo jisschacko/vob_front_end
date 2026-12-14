@@ -14,15 +14,15 @@ it('never redirects to the Referer header after a failed sign-in', function () {
 });
 
 it('redirects a failed form back to the page the server last showed, not to the Referer', function () {
-    $this->get('/forgot-password')->assertOk();
+    $this->get('/login')->assertOk();
 
-    $response = $this->withHeader('Referer', 'https://evil.example/x')->post('/forgot-password', ['email' => 'not-an-email']);
+    $response = $this->withHeader('Referer', 'https://evil.example/x')->post('/login/code', ['email' => 'not-an-email']);
 
-    expect($response->headers->get('Location'))->toEndWith('/forgot-password');
+    expect($response->headers->get('Location'))->toEndWith('/login');
 });
 
 it('falls back to the site root, never an outside host, when there is no previous page', function () {
-    $response = $this->withHeader('Referer', 'https://evil.example/x')->post('/forgot-password', ['email' => 'not-an-email']);
+    $response = $this->withHeader('Referer', 'https://evil.example/x')->post('/login/code', ['email' => 'not-an-email']);
 
     expect(parse_url($response->headers->get('Location'), PHP_URL_HOST))->not->toBe('evil.example');
 });

@@ -14,3 +14,24 @@
     });
   });
 })();
+
+/* Sign-in code step: the "Send the code again" button stays disabled until the Admin's resend wait (data-seconds) is over. */
+(function () {
+  'use strict';
+
+  Array.prototype.forEach.call(document.querySelectorAll('[data-resend]'), function (btn) {
+    var left = parseInt(btn.getAttribute('data-seconds'), 10) || 0;
+    var timer = btn.querySelector('[data-resend-timer]');
+    if (left <= 0) return;
+    var tick = setInterval(function () {
+      left -= 1;
+      if (left <= 0) {
+        clearInterval(tick);
+        btn.disabled = false;
+        if (timer) timer.textContent = '';
+      } else if (timer) {
+        timer.textContent = ' (' + left + 's)';
+      }
+    }, 1000);
+  });
+})();

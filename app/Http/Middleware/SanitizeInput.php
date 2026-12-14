@@ -16,7 +16,7 @@ use Symfony\Component\HttpFoundation\Response;
 class SanitizeInput
 {
     /** @var list<string> */
-    private const SKIP = ['password', 'current_password', 'new_password', 'password_confirmation', 'token', 'link_token', '_token', 'enc', 'email'];
+    private const SKIP = ['password', 'current_password', 'new_password', 'password_confirmation', 'token', 'link_token', '_token', 'enc', 'email', 'otp'];
 
     public function handle(Request $request, Closure $next): Response
     {

@@ -6,8 +6,16 @@ use App\Services\AdminApi\AdminApiClient;
 use App\Services\AdminApi\AdminSession;
 use Illuminate\Http\Request;
 
+/**
+ * Vendor sign-in with an e-mailed one-time code (docs/API_CONTRACT.md "Before login"): the vendor gives the e-mail, the Admin sends a code,
+ * the vendor types it. No password anywhere. /sign-in is for a vendor who opened the invitation link, /login for a returning vendor; they
+ * share every step and differ only by the link token that /sign-in sends along. The e-mail the code was asked for is kept in the
+ * server-side session, never in a URL, and the e-mail and the code are encrypted in the browser like the old password was.
+ */
 class AuthController extends Controller
 {
+    private const NEUTRAL = 'If the address belongs to a vendor account, a sign-in code has been sent to it.';
+
     /** First sign-in, from the emailed invitation link (the link was resolved by /onboard/{token}). */
     public function create(AdminSession $session)
     {
@@ -20,55 +28,90 @@ class AuthController extends Controller
             return redirect()->route('login'); // no invitation link opened in this browser session
         }
 
-        return view('sign-in', ['link' => $link]);
+        return view('sign-in', ['link' => $link, 'pending' => $session->otpRequest(), 'page' => 'sign-in']);
     }
 
-    public function store(Request $request, AdminApiClient $api, AdminSession $session)
-    {
-        $link = $session->link();
-        if ($link === null) {
-            return redirect()->route('login');
-        }
-
-        $data = $this->credentials($request);
-
-        $response = $api->login($data['email'], $data['password'], $link['token']);
-
-        if ($response->successful() && $session->check()) {
-            return $this->afterLogin($session);
-        }
-
-        if ($response->status() === 422) { // credentials fine, link wrong / for another vendor / replaced
-            $session->forgetLink();
-
-            return redirect()->route('link.invalid');
-        }
-
-        return $this->failed($request, $response->status());
-    }
-
-    /** Returning vendors: e-mail and password only, no invitation link (docs/API_CONTRACT.md "Returning vendors"). */
+    /** Returning vendors: no invitation link. */
     public function loginForm(AdminSession $session)
     {
         if ($session->check()) {
             return redirect()->route('home');
         }
 
-        return view('login');
+        return view('login', ['pending' => $session->otpRequest(), 'page' => 'login']);
     }
 
-    public function loginStore(Request $request, AdminApiClient $api, AdminSession $session)
+    /** Step 1: ask the Admin to e-mail a code. The answer is the same for every address, so the code step always follows. */
+    public function requestCode(Request $request, AdminApiClient $api, AdminSession $session)
     {
-        $data = $this->credentials($request);
-
-        // no link_token: the first-login flow with the link is unchanged and still the documented way in for a new vendor
-        $response = $api->login($data['email'], $data['password']);
-
-        if ($response->successful() && $session->check()) {
-            return $this->afterLogin($session);
+        $page = $this->page($request);
+        if ($page === null) {
+            return redirect()->route('login');
         }
 
-        return $this->failed($request, $response->status());
+        $data = $request->validate(['email' => ['required', 'email:rfc', 'max:254']]);
+
+        return $this->askForCode($data['email'], $page, $api, $session);
+    }
+
+    /** "Send the code again": same e-mail, from the session (the Admin allows one code per 60 seconds). */
+    public function resendCode(Request $request, AdminApiClient $api, AdminSession $session)
+    {
+        $page = $this->page($request);
+        $pending = $session->otpRequest();
+        if ($page === null || $pending === null) {
+            return redirect()->route($page ?? 'login');
+        }
+
+        return $this->askForCode($pending['email'], $page, $api, $session);
+    }
+
+    /** "Use a different e-mail": back to step 1. */
+    public function changeEmail(Request $request, AdminSession $session)
+    {
+        $session->forgetOtpRequest();
+
+        return redirect()->route($this->page($request) ?? 'login');
+    }
+
+    /** Step 2: sign in with the code. */
+    public function verifyCode(Request $request, AdminApiClient $api, AdminSession $session)
+    {
+        $page = $this->page($request);
+        if ($page === null) {
+            return redirect()->route('login');
+        }
+
+        $pending = $session->otpRequest();
+        if ($pending === null) {
+            return redirect()->route($page)->withErrors(['email' => 'Please enter your email to receive a new code.']);
+        }
+
+        $data = $request->validate(['otp' => ['required', 'string', 'regex:/^[0-9]{4,10}$/']], ['otp.regex' => 'Enter the numeric code from your email.']);
+        $link = $page === 'sign-in' ? $session->link() : null;
+
+        $response = $api->login($pending['email'], $data['otp'], $link['token'] ?? null);
+
+        if ($response->successful() && $session->check()) {
+            $session->forgetOtpRequest();
+
+            return redirect()->route('home');
+        }
+
+        if ($page === 'sign-in' && $response->status() === 422) { // code fine, invitation link wrong / for another vendor / replaced
+            $session->forgetLink();
+            $session->forgetOtpRequest();
+
+            return redirect()->route('link.invalid');
+        }
+
+        $message = match ($response->status()) {
+            401 => 'The code is not correct or has expired. Request a new code.',
+            429 => 'Too many unsuccessful attempts. Please wait 15 minutes and try again.',
+            default => 'We could not sign you in right now. Please try again later.',
+        };
+
+        return redirect()->route($page)->withErrors(['otp' => $message]);
     }
 
     public function destroy(Request $request, AdminApiClient $api)
@@ -80,30 +123,29 @@ class AuthController extends Controller
         return redirect()->route('login')->with('status', 'You have been signed out.');
     }
 
-    /** @return array{email:string,password:string} */
-    private function credentials(Request $request): array
+    private function askForCode(string $email, string $page, AdminApiClient $api, AdminSession $session)
     {
-        return $request->validate([
-            'email' => ['required', 'email:rfc', 'max:254'],
-            'password' => ['required', 'string', 'max:200'],
-        ]);
+        $link = $page === 'sign-in' ? $session->link() : null;
+        $response = $api->requestOtp($email, $link['token'] ?? null);
+
+        if ($response->successful()) {
+            $session->rememberOtpRequest($email, (int) $response->json('resend_after', 60), (int) $response->json('expires_in', 600));
+
+            return redirect()->route($page)->with('status', self::NEUTRAL);
+        }
+
+        $message = $response->status() === 429
+            ? 'Please wait, try again in '.max(1, (int) $response->json('retry_after', 60)).' seconds.'
+            : 'We could not send a code right now. Please try again later.';
+
+        return redirect()->route($page)->withInput(['email' => $email])->withErrors([$session->otpRequest() ? 'otp' : 'email' => $message]);
     }
 
-    /** A temporary password must be changed first; then /home picks the TOT (one: opens it, several: the list, none: a message). */
-    private function afterLogin(AdminSession $session)
+    /** Which of the two sign-in pages a POST belongs to (by route name), or null when the invitation link is missing for /sign-in. */
+    private function page(Request $request): ?string
     {
-        return $session->mustChangePassword() ? redirect()->route('password.edit') : redirect()->route('home');
-    }
+        $page = $request->routeIs('sign-in.*') ? 'sign-in' : 'login';
 
-    /** One message for every failure: never say which part was wrong (wrong password, unknown, inactive and internal accounts look alike). */
-    private function failed(Request $request, int $status)
-    {
-        $message = match ($status) {
-            401 => 'The email or password is not correct.',
-            429 => 'Too many unsuccessful attempts. Please wait 15 minutes and try again.',
-            default => 'We could not sign you in right now. Please try again later.',
-        };
-
-        return back()->withInput($request->only('email'))->withErrors(['email' => $message]);
+        return $page === 'sign-in' && app(AdminSession::class)->link() === null ? null : $page;
     }
 }

@@ -19,7 +19,7 @@ function loginPayload(): array
 {
     return [
         'access_token' => FAKE_TOKEN, 'token_type' => 'Bearer', 'expires_in' => 1800,
-        'user' => ['id' => 'USERPUBLICID0001', 'name' => 'Acme Foods', 'email' => 'v@acme.test', 'must_change_password' => true],
+        'user' => ['id' => 'USERPUBLICID0001', 'name' => 'Acme Foods', 'email' => 'v@acme.test'],
         'tot' => ['id' => 'TOTPUBLICID00001', 'status' => 'pending_vendor', 'editable' => true],
     ];
 }
@@ -58,7 +58,7 @@ it('resolves an invitation link with a signed request and no bearer token', func
 it('logs in with credentials only inside the encrypted X-Auth-Data header and keeps the token server-side', function () {
     Http::fake(['admin.test/*' => Http::response(loginPayload())]);
 
-    $response = $this->client->login('v@acme.test', 'Temp#Pass1', 'LINK-TOKEN-VALUE');
+    $response = $this->client->login('v@acme.test', '482915', 'LINK-TOKEN-VALUE');
 
     expect($response->successful())->toBeTrue();
 
@@ -69,9 +69,9 @@ it('logs in with credentials only inside the encrypted X-Auth-Data header and ke
         $fields = json_decode(openssl_decrypt(base64_decode($envelope['ct']), 'aes-256-gcm', $aesKey, OPENSSL_RAW_DATA, base64_decode($envelope['iv']), base64_decode($envelope['tag'])), true);
 
         return $r->url() === 'https://admin.test/api/v1/vendor/login'
-            && $fields['email'] === 'v@acme.test' && $fields['password'] === 'Temp#Pass1' && $fields['link_token'] === 'LINK-TOKEN-VALUE'
+            && $fields['email'] === 'v@acme.test' && $fields['otp'] === '482915' && ! array_key_exists('password', $fields) && $fields['link_token'] === 'LINK-TOKEN-VALUE'
             // decoy body: random fields, never the real credentials
-            && array_keys($body) === ['username', 'password'] && $body['password'] !== 'Temp#Pass1'
+            && array_keys($body) === ['username', 'password'] && $body['password'] !== '482915'
             && ! str_contains($r->body(), 'v@acme.test') && ! str_contains($r->url(), 'acme')
             && ! $r->hasHeader('Authorization')
             && signatureIsValid($r);
@@ -80,7 +80,6 @@ it('logs in with credentials only inside the encrypted X-Auth-Data header and ke
     $session = app(AdminSession::class);
     expect($session->token())->toBe(FAKE_TOKEN)
         ->and($session->userPublicId())->toBe('USERPUBLICID0001')
-        ->and($session->mustChangePassword())->toBeTrue()
         ->and($session->tot()['id'])->toBe('TOTPUBLICID00001');
 });
 
@@ -101,7 +100,7 @@ it('does not store a session when login fails and passes the status through', fu
 it('sends the bearer token and a valid signature on authenticated calls, signing the path without the query', function () {
     Http::fake(['admin.test/*' => Http::sequence()->push(loginPayload())->push(['data' => []])]);
 
-    $this->client->login('v@acme.test', 'Temp#Pass1');
+    $this->client->login('v@acme.test', '482915');
     $this->client->get('tots', ['page' => 2]);
 
     Http::assertSent(fn (Request $r) => str_ends_with(parse_url($r->url(), PHP_URL_PATH), '/tots')
@@ -114,7 +113,7 @@ it('sends the bearer token and a valid signature on authenticated calls, signing
 it('sends JSON bodies for PUT, POST and DELETE', function () {
     Http::fake(['admin.test/*' => Http::sequence()->push(loginPayload())->push(['saved' => ['bank']])->push(['document' => []], 201)->push([], 204)]);
 
-    $this->client->login('v@acme.test', 'Temp#Pass1');
+    $this->client->login('v@acme.test', '482915');
     $this->client->put('tots/ABC/draft', ['form' => ['bank' => ['account_name' => 'Acme']]]);
     $this->client->post('tots/ABC/documents', ['type' => 'pan_certificate']);
     $this->client->delete('tots/ABC/documents/9');
@@ -129,7 +128,7 @@ it('sends JSON bodies for PUT, POST and DELETE', function () {
 it('ends the session and throws on a 401 from a bearer call', function () {
     Http::fake(['admin.test/*' => Http::sequence()->push(loginPayload())->push(['error' => 'unauthenticated'], 401)]);
 
-    $this->client->login('v@acme.test', 'Temp#Pass1');
+    $this->client->login('v@acme.test', '482915');
 
     expect(fn () => $this->client->get('masters'))->toThrow(AdminApiUnauthenticatedException::class);
     expect(app(AdminSession::class)->check())->toBeFalse();
@@ -149,7 +148,7 @@ it('retries a GET on a connection failure or 5xx with a new nonce and signature 
         ->push(['error' => 'down'], 503)
         ->push(['data' => ['ok']])]);
 
-    $this->client->login('v@acme.test', 'Temp#Pass1');
+    $this->client->login('v@acme.test', '482915');
     $response = $this->client->get('masters');
 
     expect($response->json('data'))->toBe(['ok']);
@@ -163,7 +162,7 @@ it('retries a GET on a connection failure or 5xx with a new nonce and signature 
 it('never retries a POST (submit, login) and reports an unreachable API', function () {
     Http::fake(['admin.test/*' => Http::sequence()->push(loginPayload())->pushFailedConnection()->push([])]);
 
-    $this->client->login('v@acme.test', 'Temp#Pass1');
+    $this->client->login('v@acme.test', '482915');
 
     expect(fn () => $this->client->post('tots/ABC/submit'))->toThrow(AdminApiUnavailableException::class);
     Http::assertSentCount(2);
@@ -173,31 +172,35 @@ it('gives up with AdminApiUnavailableException once retries are exhausted', func
     config(['admin_api.retries' => 1]);
     Http::fake(['admin.test/*' => Http::sequence()->push(loginPayload())->pushFailedConnection()->pushFailedConnection()]);
 
-    $this->client->login('v@acme.test', 'Temp#Pass1');
+    $this->client->login('v@acme.test', '482915');
 
     expect(fn () => $this->client->get('masters'))->toThrow(AdminApiUnavailableException::class);
     Http::assertSentCount(3);
 });
 
-it('changes the password through X-Auth-Data and clears the must-change flag', function () {
-    Http::fake(['admin.test/*' => Http::sequence()->push(loginPayload())->push(['message' => 'ok'])]);
+it('asks for a sign-in code with the e-mail and link only inside the encrypted header', function () {
+    Http::fake(['admin.test/*' => Http::response(['message' => 'ok', 'expires_in' => 600, 'resend_after' => 60])]);
 
-    $this->client->login('v@acme.test', 'Temp#Pass1');
-    $this->client->changePassword('Temp#Pass1', 'Brand#New-Pass9');
+    $response = $this->client->requestOtp('v@acme.test', 'LINK-TOKEN-VALUE');
 
+    expect($response->json('resend_after'))->toBe(60);
     Http::assertSent(function (Request $r) {
-        return str_ends_with($r->url(), '/vendor/password')
-            && $r->hasHeader('Authorization', 'Bearer '.FAKE_TOKEN)
-            && $r->hasHeader('X-Auth-Data')
-            && ! str_contains($r->body(), 'Brand#New-Pass9') && ! str_contains($r->body(), 'Temp#Pass1');
+        $envelope = json_decode(base64_decode(strtr($r->header('X-Auth-Data')[0], '-_', '+/')), true);
+        openssl_private_decrypt(base64_decode($envelope['ek']), $aesKey, $this->keys['privatePem'], OPENSSL_PKCS1_OAEP_PADDING);
+        $fields = json_decode(openssl_decrypt(base64_decode($envelope['ct']), 'aes-256-gcm', $aesKey, OPENSSL_RAW_DATA, base64_decode($envelope['iv']), base64_decode($envelope['tag'])), true);
+
+        return $r->url() === 'https://admin.test/api/v1/vendor/otp/request'
+            && $fields['email'] === 'v@acme.test' && $fields['link_token'] === 'LINK-TOKEN-VALUE' && ! array_key_exists('otp', $fields)
+            && ! str_contains($r->body(), 'v@acme.test') && ! str_contains($r->body(), 'LINK-TOKEN-VALUE')
+            && ! $r->hasHeader('Authorization') && signatureIsValid($r);
     });
-    expect(app(AdminSession::class)->mustChangePassword())->toBeFalse();
+    expect(app(AdminSession::class)->check())->toBeFalse();
 });
 
 it('logs out and forgets the token even when the API is down', function () {
     Http::fake(['admin.test/*' => Http::sequence()->push(loginPayload())->pushFailedConnection()]);
 
-    $this->client->login('v@acme.test', 'Temp#Pass1');
+    $this->client->login('v@acme.test', '482915');
     $this->client->logout();
 
     expect(app(AdminSession::class)->check())->toBeFalse();
@@ -225,7 +228,7 @@ describe('api_logs', function () {
             ->push(loginPayload())
             ->push(['form' => ['bank' => ['account_no' => '123456789012'], 'vendor_details' => ['pan_no' => 'ABCDE1234F', 'gst_no' => '29ABCDE1234F1Z5']]])]);
 
-        $this->client->login('v@acme.test', 'Temp#Pass1', 'LINK-TOKEN-VALUE');
+        $this->client->login('v@acme.test', '482915', 'LINK-TOKEN-VALUE');
         $this->client->get('tots/ABC');
 
         $login = ApiLog::where('route', '/api/v1/vendor/login')->sole();
@@ -246,7 +249,7 @@ describe('api_logs', function () {
 
         // nothing sensitive anywhere in the table
         $everything = ApiLog::all()->toJson();
-        foreach ([FAKE_TOKEN, 'Temp#Pass1', 'LINK-TOKEN-VALUE'] as $secret) {
+        foreach ([FAKE_TOKEN, '482915', 'LINK-TOKEN-VALUE'] as $secret) {
             expect($everything)->not->toContain($secret);
         }
     });
@@ -254,7 +257,7 @@ describe('api_logs', function () {
     it('records each retry attempt and connection errors', function () {
         Http::fake(['admin.test/*' => Http::sequence()->push(loginPayload())->pushFailedConnection()->push(['data' => []])]);
 
-        $this->client->login('v@acme.test', 'Temp#Pass1');
+        $this->client->login('v@acme.test', '482915');
         $this->client->get('masters');
 
         $rows = ApiLog::where('route', '/api/v1/masters')->orderBy('id')->get();
@@ -267,7 +270,7 @@ describe('api_logs', function () {
     it('does not log query strings', function () {
         Http::fake(['admin.test/*' => Http::sequence()->push(loginPayload())->push([])]);
 
-        $this->client->login('v@acme.test', 'Temp#Pass1');
+        $this->client->login('v@acme.test', '482915');
         $this->client->get('tots', ['q' => 'secret-search']);
 
         expect(ApiLog::where('route', '/api/v1/tots')->sole()->url)->toBe('https://admin.test/api/v1/tots');

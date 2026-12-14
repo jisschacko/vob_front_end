@@ -18,11 +18,11 @@ function resolved(array $over = []): array
     return $over + ['valid' => true, 'financial_year' => '2026-27', 'type' => 'new', 'vendor_name' => 'Acme Foods Pvt Ltd', 'email_hint' => 's***@a***.com', 'first_time_login' => true];
 }
 
-function loginResponse(bool $mustChange = true): array
+function loginResponse(): array
 {
     return [
         'access_token' => ACCESS, 'token_type' => 'Bearer', 'expires_in' => 1800,
-        'user' => ['id' => 'USERPUBLICID0001', 'name' => 'Acme', 'email' => 'sales@acme.test', 'must_change_password' => $mustChange],
+        'user' => ['id' => 'USERPUBLICID0001', 'name' => 'Acme', 'email' => 'sales@acme.test'],
         'tot' => ['id' => 'TOTPUBLICID00001', 'tot_number' => 12, 'financial_year' => '2026-27', 'type' => 'new', 'vendor_name' => 'Acme Foods Pvt Ltd', 'status' => 'pending_vendor', 'status_label' => 'Pending with vendor', 'editable' => true],
     ];
 }
@@ -47,18 +47,33 @@ function linkSession(): array
     return ['admin_api.link' => ['token' => LINK, 'vendor_name' => 'Acme Foods Pvt Ltd', 'email_hint' => 's***@a***.com', 'financial_year' => '2026-27', 'type' => 'new', 'first_time_login' => true]];
 }
 
-function signedInSession(bool $mustChange = false): array
+/** A vendor who asked for a code (step 1 done). */
+function codePending(): array
+{
+    return ['otp.pending' => ['email' => 'sales@acme.test', 'resend_at' => time() + 60, 'expires_at' => time() + 600]];
+}
+
+function signedInSession(): array
 {
     return linkSession() + [
         'admin_api.token' => ACCESS,
-        'admin_api.user' => ['id' => 'USERPUBLICID0001', 'name' => 'Acme', 'email' => 'sales@acme.test', 'must_change_password' => $mustChange],
+        'admin_api.user' => ['id' => 'USERPUBLICID0001', 'name' => 'Acme', 'email' => 'sales@acme.test'],
         'admin_api.tot' => loginResponse()['tot'],
     ];
 }
 
+/** The fields a call carried inside its encrypted X-Auth-Data header (opened with the test private key). */
+function authFields(Request $r, string $privatePem): array
+{
+    $envelope = json_decode(base64_decode(strtr($r->header('X-Auth-Data')[0], '-_', '+/')), true);
+    openssl_private_decrypt(base64_decode($envelope['ek']), $aesKey, $privatePem, OPENSSL_PKCS1_OAEP_PADDING);
+
+    return json_decode(openssl_decrypt(base64_decode($envelope['ct']), 'aes-256-gcm', $aesKey, OPENSSL_RAW_DATA, base64_decode($envelope['iv']), base64_decode($envelope['tag'])), true);
+}
+
 beforeEach(function () {
-    $keys = Rsa::pair();
-    config(['admin_api.rsa_public_key_path' => $keys['publicPath']]);
+    $this->keys = Rsa::pair();
+    config(['admin_api.rsa_public_key_path' => $this->keys['publicPath']]);
 });
 
 describe('invitation link', function () {
@@ -72,7 +87,7 @@ describe('invitation link', function () {
 
         $this->get('/sign-in')->assertOk()
             ->assertSee('Acme Foods Pvt Ltd')->assertSee('s***@a***.com')->assertSee('2026-27')
-            ->assertSee('temporary password from your email')
+            ->assertSee('Welcome.')->assertSee('one-time code')->assertDontSee('temporary password')->assertDontSee('type="password"', false)
             ->assertDontSee(LINK);
     });
 
@@ -80,7 +95,7 @@ describe('invitation link', function () {
         Http::fake(['admin.test/*' => Http::response(resolved(['first_time_login' => false, 'type' => 'renew']))]);
 
         $this->get('/onboard/'.LINK);
-        $this->get('/sign-in')->assertSee('Enter your Vendor Handshake password')->assertSee('(renewal)')->assertDontSee('temporary password');
+        $this->get('/sign-in')->assertSee('Enter your email and we will send you a one-time code')->assertSee('(renewal)')->assertDontSee('Welcome.')->assertDontSee('temporary password');
     });
 
     it('shows "ask your Lulu contact" for an invalid link', function () {
@@ -106,54 +121,117 @@ describe('invitation link', function () {
 
     it('sends someone without a link back to the landing page', function () {
         $this->get('/sign-in')->assertRedirect(route('login'));
-        $this->post('/sign-in', ['email' => 'a@b.test', 'password' => 'x'])->assertRedirect(route('login'));
+        $this->post('/sign-in/code', ['email' => 'a@b.test'])->assertRedirect(route('login'));
+        $this->post('/sign-in', ['otp' => '123456'])->assertRedirect(route('login'));
+    });
+});
+
+describe('asking for a code', function () {
+    it('asks the Admin for a code, always shows the neutral message and moves to the code step', function () {
+        Http::fake(['admin.test/*' => Http::response(['message' => 'ok', 'expires_in' => 600, 'resend_after' => 45])]);
+
+        $this->withSession(linkSession())->post('/sign-in/code', ['email' => 'sales@acme.test'])->assertRedirect(route('sign-in'))
+            ->assertSessionHas('status', 'If the address belongs to a vendor account, a sign-in code has been sent to it.');
+
+        Http::assertSent(fn (Request $r) => str_ends_with($r->url(), '/vendor/otp/request') && $r->hasHeader('X-Auth-Data') && $r->hasHeader('X-Signature') && ! $r->hasHeader('Authorization')
+            && ! str_contains($r->body(), 'sales@acme.test') && ! str_contains($r->body(), LINK) && ! str_contains($r->url(), LINK));
+        expect(app(AdminSession::class)->otpRequest()['email'])->toBe('sales@acme.test')
+            ->and(app(AdminSession::class)->otpRequest()['resend_at'] - time())->toBeBetween(40, 45);
+
+        $this->get('/sign-in')->assertOk()->assertSee('s***@acme.test')->assertSee('name="otp"', false)->assertDontSee('sales@acme.test');
+    });
+
+    it('sends the invitation token only for the link sign-in, and never for /login', function () {
+        Http::fake(['admin.test/*' => Http::response(['message' => 'ok'])]);
+
+        $this->withSession(linkSession())->post('/login/code', ['email' => 'sales@acme.test'])->assertRedirect(route('login'));
+        $this->post('/sign-in/code', ['email' => 'sales@acme.test'])->assertRedirect(route('sign-in'));
+
+        $sent = [];
+        Http::assertSent(function (Request $r) use (&$sent) {
+            $sent[] = authFields($r, $this->keys['privatePem']);
+
+            return true;
+        });
+        expect($sent)->toHaveCount(2)
+            ->and(array_key_exists('link_token', $sent[0]))->toBeFalse()   // /login: no link
+            ->and($sent[1]['link_token'])->toBe(LINK);                      // /sign-in: the invitation token
+    });
+
+    it('shows a wait message on 429 and a generic one when the Admin refuses or is down', function (int $status, array $body, string $expected) {
+        Http::fake(['admin.test/*' => Http::response($body, $status)]);
+
+        $this->withSession(linkSession())->from('/sign-in')->post('/sign-in/code', ['email' => 'sales@acme.test'])
+            ->assertRedirect('/sign-in')->assertSessionHasErrors(['email' => $expected]);
+        expect(app(AdminSession::class)->otpRequest())->toBeNull();
+    })->with([
+        'too many requests' => [429, ['error' => 'too_many_attempts', 'retry_after' => 37], 'Please wait, try again in 37 seconds.'],
+        'rejected' => [404, [], 'We could not send a code right now. Please try again later.'],
+        'down' => [500, [], 'We could not send a code right now. Please try again later.'],
+    ]);
+
+    it('validates the e-mail before calling the Admin', function () {
+        Http::fake();
+
+        $this->withSession(linkSession())->post('/sign-in/code', ['email' => 'not-an-email'])->assertSessionHasErrors('email');
+        Http::assertNothingSent();
+    });
+
+    it('sends the code again to the e-mail kept in the session, and can go back to change it', function () {
+        Http::fake(['admin.test/*' => Http::response(['message' => 'ok', 'expires_in' => 600, 'resend_after' => 60])]);
+
+        $this->withSession(linkSession() + codePending())->post('/sign-in/resend')->assertRedirect(route('sign-in'));
+        Http::assertSent(fn (Request $r) => str_ends_with($r->url(), '/vendor/otp/request'));
+
+        $this->post('/sign-in/change-email')->assertRedirect(route('sign-in'));
+        expect(app(AdminSession::class)->otpRequest())->toBeNull();
+        $this->get('/sign-in')->assertSee('name="email"', false)->assertDontSee('name="otp"', false);
+    });
+
+    it('has no password pages any more', function () {
+        foreach (['/password', '/forgot-password', '/reset-password', '/reset-password/'.str_repeat('a', 40)] as $path) {
+            $this->get($path)->assertNotFound();
+        }
+        $this->post('/password')->assertStatus(404);
     });
 });
 
 describe('sign-in', function () {
-    it('signs in, keeps the token out of the browser and sends a first-time vendor to the password page', function () {
+    it('signs in with the code, keeps the token out of the browser and goes straight to the home page', function () {
         Http::fake(['admin.test/*' => Http::response(loginResponse())]);
 
-        $response = $this->withSession(linkSession())->post('/sign-in', ['email' => 'sales@acme.test', 'password' => 'Temp#Pass1']);
+        $response = $this->withSession(linkSession() + codePending())->post('/sign-in', ['otp' => '482915']);
 
-        $response->assertRedirect(route('password.edit'));
+        $response->assertRedirect(route('home'));
         Http::assertSent(fn (Request $r) => str_ends_with($r->url(), '/vendor/login')
             && $r->hasHeader('X-Auth-Data')
-            && ! str_contains($r->body(), 'Temp#Pass1') && ! str_contains($r->body(), 'sales@acme.test'));
+            && ! str_contains($r->body(), '482915') && ! str_contains($r->body(), 'sales@acme.test'));
 
-        expect(app(AdminSession::class)->token())->toBe(ACCESS);
+        expect(app(AdminSession::class)->token())->toBe(ACCESS)->and(app(AdminSession::class)->otpRequest())->toBeNull();
         // nothing sensitive is ever sent to the browser
-        expect($response->headers->get('Location').json_encode($response->headers->all()))->not->toContain(ACCESS)->not->toContain('Temp#Pass1');
+        expect($response->headers->get('Location').json_encode($response->headers->all()))->not->toContain(ACCESS)->not->toContain('482915');
         // ...nor stored in the log
-        expect(ApiLog::all()->toJson())->not->toContain(ACCESS)->not->toContain('Temp#Pass1')->not->toContain(LINK);
-    });
-
-    it('goes straight to the home page when no password change is needed', function () {
-        Http::fake(['admin.test/*' => Http::response(loginResponse(mustChange: false))]);
-
-        $this->withSession(linkSession())->post('/sign-in', ['email' => 'sales@acme.test', 'password' => 'Own#Pass-123'])
-            ->assertRedirect(route('home'));
+        expect(ApiLog::all()->toJson())->not->toContain(ACCESS)->not->toContain('482915')->not->toContain(LINK);
     });
 
     it('passes the link token to the Admin inside the encrypted header only', function () {
         Http::fake(['admin.test/*' => Http::response(loginResponse())]);
 
-        $this->withSession(linkSession())->post('/sign-in', ['email' => 'sales@acme.test', 'password' => 'Temp#Pass1']);
+        $this->withSession(linkSession() + codePending())->post('/sign-in', ['otp' => '482915']);
 
         Http::assertSent(fn (Request $r) => ! str_contains($r->body(), LINK) && ! str_contains($r->url(), LINK));
     });
 
-    it('shows one generic message for failures and does not echo the password', function (int $status, string $expected) {
+    it('shows one generic message for failures and does not echo the code', function (int $status, string $expected) {
         Http::fake(['admin.test/*' => Http::response(['error' => 'x'], $status)]);
 
-        $this->withSession(linkSession())->from('/sign-in')
-            ->post('/sign-in', ['email' => 'sales@acme.test', 'password' => 'Wrong#Pass1'])
-            ->assertRedirect('/sign-in')->assertSessionHasErrors(['email' => $expected])
-            ->assertSessionHasInput('email', 'sales@acme.test')->assertSessionMissing('_old_input.password');
+        $this->withSession(linkSession() + codePending())->from('/sign-in')
+            ->post('/sign-in', ['otp' => '000000'])
+            ->assertRedirect('/sign-in')->assertSessionHasErrors(['otp' => $expected])->assertSessionMissing('_old_input.otp');
 
         expect(app(AdminSession::class)->check())->toBeFalse();
     })->with([
-        'wrong credentials' => [401, 'The email or password is not correct.'],
+        'wrong, expired or used code' => [401, 'The code is not correct or has expired. Request a new code.'],
         'locked out' => [429, 'Too many unsuccessful attempts. Please wait 15 minutes and try again.'],
         'request rejected' => [404, 'We could not sign you in right now. Please try again later.'],
     ]);
@@ -161,82 +239,26 @@ describe('sign-in', function () {
     it('drops the link and says it is invalid when the Admin returns link_invalid', function () {
         Http::fake(['admin.test/*' => Http::response(['error' => 'link_invalid'], 422)]);
 
-        $this->withSession(linkSession())->post('/sign-in', ['email' => 'sales@acme.test', 'password' => 'Temp#Pass1'])
-            ->assertRedirect(route('link.invalid'));
+        $this->withSession(linkSession() + codePending())->post('/sign-in', ['otp' => '482915'])->assertRedirect(route('link.invalid'));
         expect(app(AdminSession::class)->link())->toBeNull();
     });
 
-    it('validates the input before calling the Admin', function () {
+    it('validates the code before calling the Admin and needs a code request first', function () {
         Http::fake();
 
-        $this->withSession(linkSession())->post('/sign-in', ['email' => 'not-an-email', 'password' => ''])
-            ->assertSessionHasErrors(['email', 'password']);
+        $this->withSession(linkSession() + codePending())->post('/sign-in', ['otp' => 'abc'])->assertSessionHasErrors('otp');
+        $this->flushSession()->withSession(linkSession())->post('/sign-in', ['otp' => '482915'])->assertSessionHasErrors('email');
         Http::assertNothingSent();
     });
 
-    it('leaves account lockout to the Admin: the same email can try more than 5 times, but one IP is limited per minute', function () {
+    it('leaves account lockout to the Admin: the same e-mail can try more than 5 times, but one IP is limited per minute', function () {
         Http::fake(['admin.test/*' => Http::response(['error' => 'invalid_credentials'], 401)]);
 
         foreach (range(1, 10) as $i) {
-            $this->withSession(linkSession())->post('/sign-in', ['email' => 'sales@acme.test', 'password' => 'Wrong#Pass'.$i])->assertStatus(302);
+            $this->withSession(linkSession() + codePending())->post('/sign-in', ['otp' => '00000'.($i % 10)])->assertStatus(302);
         }
-        $this->withSession(linkSession())->post('/sign-in', ['email' => 'other@acme.test', 'password' => 'Wrong#Pass9'])
-            ->assertStatus(429)->assertSee('Too many attempts');
+        $this->withSession(linkSession() + codePending())->post('/sign-in', ['otp' => '000009'])->assertStatus(429)->assertSee('Too many attempts');
         Http::assertSentCount(10);
-    });
-});
-
-describe('forced password change', function () {
-    it('keeps a vendor who must change the password on the password page', function () {
-        Http::fake();
-
-        $this->withSession(signedInSession(mustChange: true))->get('/home')->assertRedirect(route('password.edit'));
-        $this->get('/password')->assertOk()->assertSee('Choose a new password');
-        Http::assertNothingSent();
-    });
-
-    it('requires a signed-in vendor', function () {
-        $this->get('/home')->assertRedirect(route('login'));
-        $this->get('/password')->assertRedirect(route('login'));
-    });
-
-    it('rejects weak or unchanged passwords locally, without calling the Admin', function (string $new, ?string $confirm) {
-        Http::fake();
-
-        $this->withSession(signedInSession(true))->from('/password')->post('/password', [
-            'current_password' => 'Temp#Pass1', 'new_password' => $new, 'new_password_confirmation' => $confirm ?? $new,
-        ])->assertSessionHasErrors('new_password');
-        Http::assertNothingSent();
-    })->with([
-        'too short' => ['Ab#1xyz', null],
-        'no symbol' => ['Abcdefghij12', null],
-        'no number' => ['Abcdefghij#k', null],
-        'no upper case' => ['abcdefghij#1', null],
-        'no lower case' => ['ABCDEFGHIJ#1', null],
-        'same as current' => ['Temp#Pass1', null],
-        'confirmation differs' => ['Brand#New-Pass9', 'Brand#New-Pass8'],
-    ]);
-
-    it('changes the password through X-Auth-Data and continues to the home page', function () {
-        Http::fake(['admin.test/*' => Http::response(['message' => 'ok'])]);
-
-        $this->withSession(signedInSession(true))->post('/password', [
-            'current_password' => 'Temp#Pass1', 'new_password' => 'Brand#New-Pass9', 'new_password_confirmation' => 'Brand#New-Pass9',
-        ])->assertRedirect(route('home'))->assertSessionHas('status', 'Your password has been changed.');
-
-        Http::assertSent(fn (Request $r) => str_ends_with($r->url(), '/vendor/password')
-            && $r->hasHeader('Authorization', 'Bearer '.ACCESS) && $r->hasHeader('X-Auth-Data')
-            && ! str_contains($r->body(), 'Brand#New-Pass9') && ! str_contains($r->body(), 'Temp#Pass1'));
-        expect(app(AdminSession::class)->mustChangePassword())->toBeFalse();
-        expect(ApiLog::all()->toJson())->not->toContain('Brand#New-Pass9');
-    });
-
-    it('shows the Admin validation errors', function () {
-        Http::fake(['admin.test/*' => Http::response(['errors' => ['current_password' => ['The current password is incorrect.']]], 422)]);
-
-        $this->withSession(signedInSession(true))->from('/password')->post('/password', [
-            'current_password' => 'Wrong#Pass1', 'new_password' => 'Brand#New-Pass9', 'new_password_confirmation' => 'Brand#New-Pass9',
-        ])->assertSessionHasErrors(['current_password' => 'The current password is incorrect.']);
     });
 });
 
@@ -273,7 +295,7 @@ describe('session expiry settings', function () {
     it('stamps both clocks at sign-in', function () {
         Http::fake(['admin.test/*' => Http::response(loginResponse())]);
 
-        $this->withSession(linkSession())->post('/sign-in', ['email' => 'sales@acme.test', 'password' => 'Temp#Pass1']);
+        $this->withSession(linkSession() + codePending())->post('/sign-in', ['otp' => '482915']);
 
         expect(time() - session('admin_api.started_at'))->toBeLessThan(5)->and(time() - session('admin_api.last_seen'))->toBeLessThan(5);
     });

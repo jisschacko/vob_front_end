@@ -18,11 +18,11 @@ function rvRow(string $id, string $fy, string $type = 'new', string $status = 'p
 }
 
 /** Login answer for a returning vendor: no link, so `tot` is null and `tots` lists every TOT. */
-function rvLogin(array $tots, bool $mustChange = false, ?array $tot = null): array
+function rvLogin(array $tots, ?array $tot = null): array
 {
     return [
         'access_token' => T::TOKEN, 'token_type' => 'Bearer', 'expires_in' => 1800,
-        'user' => ['id' => 'USERPUBLICID0001', 'name' => 'Acme', 'email' => 'sales@acme.test', 'must_change_password' => $mustChange],
+        'user' => ['id' => 'USERPUBLICID0001', 'name' => 'Acme', 'email' => 'sales@acme.test'],
         'tot' => $tot, 'tots' => $tots,
     ];
 }
@@ -36,9 +36,15 @@ function rvFake(array $login, array $routes = []): void
     ]);
 }
 
-function rvLoginPost(string $email = 'sales@acme.test', string $password = 'Own#Pass-123')
+/** The session of a vendor who asked for a code (step 1 done). */
+function rvPending(): array
 {
-    return test()->post('/login', ['email' => $email, 'password' => $password]);
+    return ['otp.pending' => ['email' => 'sales@acme.test', 'resend_at' => time() + 60, 'expires_at' => time() + 600]];
+}
+
+function rvLoginPost(string $otp = '123456')
+{
+    return test()->withSession(rvPending())->post('/login', ['otp' => $otp]);
 }
 
 beforeEach(function () {
@@ -47,29 +53,35 @@ beforeEach(function () {
 });
 
 describe('the login page', function () {
-    it('is a plain e-mail and password form that posts to /login, with CSRF', function () {
+    it('is an e-mail form that asks for a code, posts to /login/code, with CSRF and no password field', function () {
         $html = $this->get('/login')->assertOk()->getContent();
 
-        expect($html)->toMatch('/<form method="POST" action="[^"]+\/login"/')->toContain('name="_token"')
-            ->toContain('name="email"')->toContain('type="password"')->toContain('autocomplete="current-password"')
-            ->toContain('invitation email')->not->toContain('link_token');
+        expect($html)->toMatch('/<form method="POST" action="[^"]+\/login\/code"/')->toContain('name="_token"')
+            ->toContain('name="email"')->not->toContain('type="password"')->not->toContain('name="password"')
+            ->toContain('one-time code')->not->toContain('link_token');
     });
 
-    it('leaves remembering the password to the browser or password manager: standard field types and autocomplete, no cookie of ours', function () {
+    it('shows the code step once a code was asked for: masked e-mail, code field, resend and change-email', function () {
+        $html = $this->withSession(rvPending())->get('/login')->assertOk()->getContent();
+
+        expect($html)->toMatch('/<form method="POST" action="[^"]+\/login"/')->toContain('name="otp"')->toContain('autocomplete="one-time-code"')
+            ->toContain('s***@acme.test')->not->toContain('sales@acme.test')->not->toContain('name="email"')
+            ->toContain('/login/resend')->toContain('/login/change-email')->toContain('data-resend');
+    });
+
+    it('uses standard field types and autocomplete, and sets no cookie of ours', function () {
         $response = $this->get('/login')->assertOk();
         $html = $response->getContent();
 
         expect($html)->toMatch('/<input id="email" name="email" type="email"[^>]*autocomplete="username"/')
-            ->toMatch('/<input id="password" name="password" type="password"[^>]*autocomplete="current-password"/')
-            ->toMatch('/<form method="POST" action="[^"]+\/login"[^>]*autocomplete="on"/')
             ->not->toContain('name="remember"');
         expect(collect($response->headers->getCookies())->map(fn ($c) => $c->getName())->all())->not->toContain('vob_remember_login')->not->toContain('vob_remember_email');
     });
 
-    it('does not store the password or the e-mail in any cookie after signing in', function () {
+    it('does not store the code or the e-mail in any cookie after signing in', function () {
         rvFake(rvLogin([rvRow(T::TOT_ID, '2026-27')]));
 
-        $response = test()->post('/login', ['email' => 'sales@acme.test', 'password' => 'Own#Pass-123', 'remember' => '1']);
+        $response = test()->withSession(rvPending())->post('/login', ['otp' => '123456', 'remember' => '1']);
 
         $names = collect($response->headers->getCookies())->map(fn ($c) => $c->getName())->all();
         expect($names)->not->toContain('vob_remember_login')->not->toContain('vob_remember_email');
@@ -101,7 +113,7 @@ describe('the login page', function () {
 });
 
 describe('signing in without the link', function () {
-    it('calls POST /vendor/login with the credentials only in X-Auth-Data and no link_token', function () {
+    it('calls POST /vendor/login with the e-mail and code only in X-Auth-Data and no link_token', function () {
         rvFake(rvLogin([rvRow(T::TOT_ID, '2026-27')]));
 
         rvLoginPost();
@@ -114,39 +126,41 @@ describe('signing in without the link', function () {
             openssl_private_decrypt(base64_decode($envelope['ek']), $aesKey, $this->keys['privatePem'], OPENSSL_PKCS1_OAEP_PADDING);
             $fields = json_decode(openssl_decrypt(base64_decode($envelope['ct']), 'aes-256-gcm', $aesKey, OPENSSL_RAW_DATA, base64_decode($envelope['iv']), base64_decode($envelope['tag'])), true);
 
-            return $fields['email'] === 'sales@acme.test' && $fields['password'] === 'Own#Pass-123'
+            return $fields['email'] === 'sales@acme.test' && $fields['otp'] === '123456' && ! array_key_exists('password', $fields)
                 && ! array_key_exists('link_token', $fields)                               // the whole point of the page
                 && array_keys(json_decode($r->body(), true)) === ['username', 'password']  // decoy body
-                && ! str_contains($r->body(), 'Own#Pass-123') && ! $r->hasHeader('Authorization') && $r->hasHeader('X-Signature');
+                && ! str_contains($r->body(), 'sales@acme.test') && ! $r->hasHeader('Authorization') && $r->hasHeader('X-Signature');
         });
     });
 
-    it('keeps the token server-side and the password out of the logs', function () {
+    it('keeps the token server-side and the code out of the logs', function () {
         rvFake(rvLogin([rvRow(T::TOT_ID, '2026-27')]));
 
         $response = rvLoginPost();
 
         expect(app(AdminSession::class)->token())->toBe(T::TOKEN)
-            ->and(json_encode($response->headers->all()))->not->toContain(T::TOKEN)->not->toContain('Own#Pass-123');
-        expect(ApiLog::all()->toJson())->not->toContain(T::TOKEN)->not->toContain('Own#Pass-123');
+            ->and(json_encode($response->headers->all()))->not->toContain(T::TOKEN)->not->toContain('123456');
+        expect(ApiLog::all()->toJson())->not->toContain(T::TOKEN)->not->toContain('123456');
     });
 
     it('validates the input before calling the Admin', function () {
         Http::fake();
 
-        $this->post('/login', ['email' => 'nope', 'password' => ''])->assertSessionHasErrors(['email', 'password']);
+        $this->post('/login/code', ['email' => 'nope'])->assertSessionHasErrors('email');
+        $this->withSession(rvPending())->post('/login', ['otp' => 'abc'])->assertSessionHasErrors('otp');
+        $this->flushSession()->post('/login', ['otp' => '123456'])->assertSessionHasErrors('email'); // no code was asked for
         Http::assertNothingSent();
     });
 
     it('gives one message for every failure and does not say which part was wrong', function (int $status, string $expected) {
         rvFake(rvLogin([]), ['POST vendor/login' => Http::response(['error' => 'x'], $status)]);
 
-        $this->from('/login')->post('/login', ['email' => 'sales@acme.test', 'password' => 'Wrong#Pass1'])
-            ->assertRedirect('/login')->assertSessionHasErrors(['email' => $expected])->assertSessionHasInput('email', 'sales@acme.test')->assertSessionMissing('_old_input.password');
+        $this->withSession(rvPending())->from('/login')->post('/login', ['otp' => '000000'])
+            ->assertRedirect('/login')->assertSessionHasErrors(['otp' => $expected])->assertSessionMissing('_old_input.otp');
 
         expect(app(AdminSession::class)->check())->toBeFalse();
     })->with([
-        'wrong / unknown / inactive / internal account' => [401, 'The email or password is not correct.'],
+        'wrong / expired / used code, unknown or inactive account' => [401, 'The code is not correct or has expired. Request a new code.'],
         'too many attempts' => [429, 'Too many unsuccessful attempts. Please wait 15 minutes and try again.'],
         'request rejected (bad / stale envelope)' => [404, 'We could not sign you in right now. Please try again later.'],
         'link_invalid does not exist here' => [422, 'We could not sign you in right now. Please try again later.'],
@@ -156,9 +170,9 @@ describe('signing in without the link', function () {
         rvFake(rvLogin([]), ['POST vendor/login' => Http::response(['error' => 'invalid_credentials'], 401)]);
 
         foreach (range(1, 10) as $i) {
-            $this->post('/login', ['email' => 'sales@acme.test', 'password' => 'Wrong#Pass'.$i])->assertStatus(302);
+            $this->withSession(rvPending())->post('/login', ['otp' => '00000'.($i % 10)])->assertStatus(302);
         }
-        $this->post('/login', ['email' => 'sales@acme.test', 'password' => 'Wrong#Pass11'])->assertStatus(429);
+        $this->withSession(rvPending())->post('/login', ['otp' => '000001'])->assertStatus(429);
     });
 
     it('is POST only', function () {
@@ -279,23 +293,19 @@ describe('after signing in: choosing the Terms of Trade', function () {
         expect($this->get('/home')->getContent())->toContain('class="header-link"')->toContain('My Terms of Trade');
     });
 
-    it('sends a vendor with a temporary password to the change-password page first, then to the choice', function () {
-        rvFake(rvLogin([rvRow(T::TOT_ID, '2026-27'), rvRow(SECOND_TOT, '2025-26')], mustChange: true), ['POST vendor/password' => Http::response(['message' => 'ok'])]);
+    it('asks for a code first, then signs in and lets a vendor with several choose', function () {
+        rvFake(rvLogin([rvRow(T::TOT_ID, '2026-27'), rvRow(SECOND_TOT, '2025-26')]), ['POST vendor/otp/request' => Http::response(['message' => 'ok', 'expires_in' => 600, 'resend_after' => 60])]);
 
-        rvLoginPost('sales@acme.test', 'Temp#Pass1')->assertRedirect(route('password.edit'));
-        $this->get('/tots')->assertRedirect(route('password.edit'));  // nothing else is reachable
-        $this->get('/home')->assertRedirect(route('password.edit'));
-
-        $this->post('/password', ['current_password' => 'Temp#Pass1', 'new_password' => 'Brand#New-Pass9', 'new_password_confirmation' => 'Brand#New-Pass9'])
-            ->assertRedirect(route('home'));
-        $this->get('/home')->assertRedirect(route('tots.index'));
+        $this->post('/login/code', ['email' => 'sales@acme.test'])->assertRedirect(route('login'));
+        $this->post('/login', ['otp' => '123456'])->assertRedirect(route('home'));
+        $this->get('/home')->assertRedirect(route('tots.index'));  // no password page in between
     });
 
     it('leaves the link sign-in as it was: the linked TOT opens directly even when there are several', function () {
         rvFake(rvLogin([rvRow(T::TOT_ID, '2026-27'), rvRow(SECOND_TOT, '2025-26')], tot: rvRow(T::TOT_ID, '2026-27')));
 
-        $this->withSession(['admin_api.link' => ['token' => 'LINK-TOKEN-VALUE-0123', 'vendor_name' => 'Acme', 'email_hint' => 'a***@b.com', 'financial_year' => '2026-27', 'type' => 'new', 'first_time_login' => false]])
-            ->post('/sign-in', ['email' => 'sales@acme.test', 'password' => 'Own#Pass-123'])->assertRedirect(route('home'));
+        $this->withSession(['admin_api.link' => ['token' => 'LINK-TOKEN-VALUE-0123', 'vendor_name' => 'Acme', 'email_hint' => 'a***@b.com', 'financial_year' => '2026-27', 'type' => 'new', 'first_time_login' => false]] + rvPending())
+            ->post('/sign-in', ['otp' => '123456'])->assertRedirect(route('home'));
 
         Http::assertSent(function (Request $r) {
             if (! str_ends_with($r->url(), '/vendor/login')) {

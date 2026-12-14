@@ -22,12 +22,18 @@ function secureEnc(string $publicDerB64, array $fields, string $nonce): string
 }
 
 /** The hidden field of a rendered sign-in page: [key, nonce, html]. */
-function secureForm(string $path = '/login'): array
+/** The sign-in page (step 1: e-mail; step 2, when $pending: the code) and the key + nonce its form carries. */
+function secureForm(string $path = '/login', bool $pending = false): array
 {
-    $html = test()->get($path)->assertOk()->getContent();
+    $html = ($pending ? test()->withSession(pendingCode()) : test())->get($path)->assertOk()->getContent();
     preg_match('/name="enc" value="" data-secure-key="([^"]+)" data-secure-nonce="([^"]+)"/', $html, $m);
 
     return [$m[1] ?? null, $m[2] ?? null, $html];
+}
+
+function pendingCode(): array
+{
+    return ['otp.pending' => ['email' => 'sales@acme.test', 'resend_at' => time() + 60, 'expires_at' => time() + 600]];
 }
 
 beforeEach(function () {
@@ -37,10 +43,13 @@ beforeEach(function () {
     register_shutdown_function(fn () => @unlink($private));
 
     config(['admin_api.rsa_public_key_path' => $keys['publicPath'], 'vob.client_encryption.public_key_path' => $keys['publicPath'], 'vob.client_encryption.private_key_path' => $private]);
-    T::fake(['POST vendor/login' => Http::response([
-        'access_token' => T::TOKEN, 'token_type' => 'Bearer', 'expires_in' => 1800,
-        'user' => ['id' => 'USERPUBLICID0001', 'name' => 'Acme', 'email' => 'sales@acme.test', 'must_change_password' => false], 'tot' => null, 'tots' => [],
-    ])]);
+    T::fake([
+        'POST vendor/otp/request' => Http::response(['message' => 'ok', 'expires_in' => 600, 'resend_after' => 60]),
+        'POST vendor/login' => Http::response([
+            'access_token' => T::TOKEN, 'token_type' => 'Bearer', 'expires_in' => 1800,
+            'user' => ['id' => 'USERPUBLICID0001', 'name' => 'Acme', 'email' => 'sales@acme.test'], 'tot' => null, 'tots' => [],
+        ]),
+    ]);
 });
 
 describe('the encrypted sign-in form', function () {
@@ -52,6 +61,11 @@ describe('the encrypted sign-in form', function () {
         expect(file_exists(public_path('js/secure-form.js')))->toBeTrue();
     });
 
+    it('protects the e-mail in step 1 and the code in step 2', function () {
+        expect(secureForm()[2])->toContain('data-secure-fields="email"');
+        expect(secureForm('/login', pending: true)[2])->toContain('data-secure-fields="otp"');
+    });
+
     it('can fall back to the bundled pure-JS library when the browser has no WebCrypto (Internet Explorer 11), same-origin and pinned', function () {
         [, , $html] = secureForm();
 
@@ -61,44 +75,51 @@ describe('the encrypted sign-in form', function () {
         expect(file_get_contents(public_path('js/secure-form.js')))->not->toMatch('/=>|\blet\b|\bconst\b/'); // ES5 only: IE11 cannot parse arrow functions
     });
 
-    it('signs in from the encrypted field, with no readable e-mail or password posted', function () {
+    it('asks for the code and signs in from encrypted fields, with no readable e-mail or code posted', function () {
         [$key, $nonce] = secureForm();
+        $this->post('/login/code', ['enc' => secureEnc($key, ['email' => 'sales@acme.test'], $nonce)])->assertRedirect(route('login'));
+        Http::assertSent(fn ($r) => str_ends_with($r->url(), '/vendor/otp/request') && $r->hasHeader('X-Auth-Data'));
 
-        $this->post('/login', ['enc' => secureEnc($key, ['email' => 'sales@acme.test', 'password' => 'Own#Pass-123'], $nonce)])->assertRedirect(route('home'));
+        [$key, $nonce] = secureForm(); // the code step of the same session
+        $this->post('/login', ['enc' => secureEnc($key, ['otp' => '482915'], $nonce)])->assertRedirect(route('home'));
 
         Http::assertSent(fn ($r) => str_ends_with($r->url(), '/vendor/login') && $r->hasHeader('X-Auth-Data')); // the Admin call is the unchanged encrypted envelope
-        expect(ApiLog::all()->map(fn ($l) => json_encode($l->toArray()))->implode(' '))->not->toContain('Own#Pass-123');
+        expect(ApiLog::all()->map(fn ($l) => json_encode($l->toArray()))->implode(' '))->not->toContain('482915');
     });
 
-    it('refuses readable credentials when keys are configured', function () {
+    it('refuses readable fields when keys are configured', function () {
         secureForm();
 
-        $this->from('/login')->post('/login', ['email' => 'sales@acme.test', 'password' => 'Own#Pass-123'])
+        $this->from('/login')->post('/login/code', ['email' => 'sales@acme.test'])
             ->assertRedirect('/login')->assertSessionHasErrors(['email' => 'We could not secure your sign-in. Please reload the page and try again.']);
+        Http::assertNotSent(fn ($r) => str_ends_with($r->url(), '/vendor/otp/request'));
+
+        secureForm('/login', pending: true);
+        $this->post('/login', ['otp' => '482915'])->assertSessionHasErrors('email');
         Http::assertNotSent(fn ($r) => str_ends_with($r->url(), '/vendor/login'));
     });
 
     it('refuses readable fields sent next to a valid encrypted field', function () {
-        [$key, $nonce] = secureForm();
+        [$key, $nonce] = secureForm('/login', pending: true);
 
-        $this->post('/login', ['enc' => secureEnc($key, ['email' => 'a@b.test', 'password' => 'x'], $nonce), 'password' => 'Other#Pass-1'])->assertSessionHasErrors('email');
+        $this->post('/login', ['enc' => secureEnc($key, ['otp' => '482915'], $nonce), 'otp' => '111111'])->assertSessionHasErrors('email');
         Http::assertNotSent(fn ($r) => str_ends_with($r->url(), '/vendor/login'));
     });
 
     it('uses a nonce once: a replay of the same encrypted field is refused', function () {
-        [$key, $nonce] = secureForm();
-        $enc = secureEnc($key, ['email' => 'sales@acme.test', 'password' => 'Own#Pass-123'], $nonce);
+        [$key, $nonce] = secureForm('/login', pending: true);
+        $enc = secureEnc($key, ['otp' => '482915'], $nonce);
 
         $this->post('/login', ['enc' => $enc])->assertRedirect(route('home'));
         $this->post('/login', ['enc' => $enc])->assertSessionHasErrors('email');
     });
 
     it('refuses a nonce this session never received, tampering, garbage and an expired form', function () {
-        [$key, $nonce] = secureForm();
+        [$key, $nonce] = secureForm('/login', pending: true);
 
-        $this->post('/login', ['enc' => secureEnc($key, ['email' => 'sales@acme.test', 'password' => 'x'], str_repeat('a', 48))])->assertSessionHasErrors('email');
+        $this->post('/login', ['enc' => secureEnc($key, ['otp' => '482915'], str_repeat('a', 48))])->assertSessionHasErrors('email');
 
-        $enc = secureEnc($key, ['email' => 'sales@acme.test', 'password' => 'x'], $nonce);
+        $enc = secureEnc($key, ['otp' => '482915'], $nonce);
         $this->post('/login', ['enc' => substr($enc, 0, -6).'AAAAAA'])->assertSessionHasErrors('email');
         $this->post('/login', ['enc' => 'not-an-envelope'])->assertSessionHasErrors('email');
         $this->post('/login', ['enc' => ['a' => 'b']])->assertSessionHasErrors('email');
@@ -108,10 +129,10 @@ describe('the encrypted sign-in form', function () {
         Http::assertNotSent(fn ($r) => str_ends_with($r->url(), '/vendor/login'));
     });
 
-    it('takes only the agreed fields (e-mail and password) out of the envelope', function () {
+    it('takes only the agreed field out of the envelope: nothing else is carried along', function () {
         [$key, $nonce] = secureForm();
 
-        $this->post('/login', ['enc' => secureEnc($key, ['email' => 'sales@acme.test', 'password' => 'Own#Pass-123', 'link_token' => 'sneaky'], $nonce)])->assertRedirect(route('home'));
+        $this->post('/login/code', ['enc' => secureEnc($key, ['email' => 'sales@acme.test', 'link_token' => 'sneaky', 'otp' => '999999'], $nonce)])->assertRedirect(route('login'));
         Http::assertNotSent(fn ($r) => str_contains(json_encode($r->data()), 'sneaky'));
     });
 });
@@ -121,14 +142,16 @@ describe('without keys', function () {
         config(['vob.client_encryption.public_key_path' => null, 'vob.client_encryption.private_key_path' => null]);
 
         expect($this->get('/login')->getContent())->not->toContain('data-secure-key');
-        $this->post('/login', ['email' => 'sales@acme.test', 'password' => 'Own#Pass-123'])->assertRedirect(route('home'));
+        $this->post('/login/code', ['email' => 'sales@acme.test'])->assertRedirect(route('login'));
+        $this->post('/login', ['otp' => '482915'])->assertRedirect(route('home'));
     });
 
     it('closes the sign-in pages in production instead of accepting readable credentials', function () {
         config(['vob.client_encryption.public_key_path' => null, 'vob.client_encryption.private_key_path' => null]);
         app()->detectEnvironment(fn () => 'production');
 
-        $this->withSession(['_token' => 't'])->post('/login', ['_token' => 't', 'email' => 'sales@acme.test', 'password' => 'Own#Pass-123'])->assertStatus(503);
-        Http::assertNotSent(fn ($r) => str_ends_with($r->url(), '/vendor/login'));
+        $this->withSession(['_token' => 't'])->post('/login/code', ['_token' => 't', 'email' => 'sales@acme.test'])->assertStatus(503);
+        $this->withSession(['_token' => 't'] + pendingCode())->post('/login', ['_token' => 't', 'otp' => '482915'])->assertStatus(503);
+        Http::assertNotSent(fn ($r) => str_ends_with($r->url(), '/vendor/login') || str_ends_with($r->url(), '/vendor/otp/request'));
     });
 });

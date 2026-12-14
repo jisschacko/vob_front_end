@@ -563,11 +563,128 @@ comes from the API `validation` rules, so nothing in VOB changes when the Admin 
 
 ---
 
+## 17. Vendor sign-in with an e-mail OTP instead of a password - Status: DONE in the Admin repo (run php artisan migrate; set the VOB_OTP_* values if you want other than the defaults; VOB front end (BUILT: two-step e-mail then code on /login and /sign-in; change-password, forgot and reset pages removed), see API_CONTRACT.md section 10)
+
+**Decision (owner):** vendors no longer have a password. The invitation e-mail ("Initiate TOT") shows only the **username (the vendor's e-mail address)** and the
+link, no temporary password. To sign in (first time from the link, or later from `/login`) the vendor types the e-mail, VOB asks the Admin to e-mail a
+**one-time code (OTP)** to that address, and the vendor types the code. **E-mail OTP only, no SMS.** Therefore the change-password page on first login,
+"must change password" and "Forgot password" all disappear for vendors. Everything else stays: signed calls (HMAC), the RSA / AES encrypted `X-Auth-Data`
+header, the decoy body, the 404 for a bad envelope, the identical 401 for every kind of failure, the 5-failures-per-email lockout (15 minutes) with the Admin
+"Unblock vendor sign-in", token lifetime (30 min idle / 8 h absolute), `api_logs` redaction, rate limits. Admin Panel users (staff) keep their passwords: this
+only concerns vendor accounts.
+
+**Admin repo notes (done):** run `php artisan migrate` (creates `vendor_login_otps`, makes `users.password` nullable and empties it for vendors, drops `vendor_password_resets`). Existing vendor access tokens may be revoked once with `DELETE FROM api_tokens` if you want everyone to sign in again with a code. New `.env` keys `VOB_OTP_TTL_MINUTES`, `VOB_OTP_LENGTH`, `VOB_OTP_MAX_ATTEMPTS`, `VOB_OTP_RESEND_SECONDS`, `VOB_OTP_MAX_PER_HOUR`, `VOB_OTP_MAX_PER_IP_HOUR` (all optional, see ENV_SETTINGS.md); `TOT_DEMO_VENDOR_PASSWORD` and `TOT_DEMO_FORCE_PASSWORD_CHANGE` are gone. The code mail is sent straight after the answer, so no queue worker is needed for it. The 20-per-hour per-IP limit is effectively platform-wide because VOB is the only caller; raise `VOB_OTP_MAX_PER_IP_HOUR` if it is too tight. A daily `vendor-otp:purge` job deletes code records older than 2 days (the scheduler is already required). Postman, `api:auth-header` (`otp-request`, `login`), API_CONTRACT.md and SECURITY_CONTROLS.md are updated.
+
+This changes the API and the database, so it needs the Admin repo first. VOB builds its pages afterwards (see "VOB side" at the end).
+
+**Prompt for the Admin Panel repo:**
+
+```
+Change vendor authentication from "e-mail + password" to "e-mail + one-time code (OTP) sent by e-mail". Vendor accounts only; Admin Panel staff logins are
+not touched. No SMS. Keep every existing security control (HMAC signature, RSA/AES X-Auth-Data envelope with decoy body, 404 on a bad / replayed /
+stale envelope, identical 401 for wrong / unknown / inactive / internal accounts, lockout after 5 failures per vendor e-mail for 15 minutes with the Admin
+"Unblock vendor sign-in" action, IP allow-list, bearer token 30 min idle / 8 h absolute, api_logs redaction, activity_logs). Update the API, database,
+e-mails, Admin screens, tests and docs.
+
+1. New endpoint (before login: signature only, no bearer; credentials ONLY in the encrypted X-Auth-Data header, the JSON body is a decoy and ignored,
+   exactly like POST /vendor/login):
+   POST /vendor/otp/request   X-Auth-Data = { "email": "...", "link_token": "<optional, the token after /onboard/>" }
+   - ALWAYS answer 200 { "message": "If the address belongs to a vendor account, a sign-in code has been sent to it.", "expires_in": 600, "resend_after": 60 }
+     for an unknown address, an inactive vendor, an internal (staff) account and a valid vendor alike, so nobody can find out which e-mails exist. The
+     response time must not reveal it either (do the same work, or queue the mail in every case).
+   - For an active vendor: generate a 6-digit code with a cryptographically secure generator (random_int, zero padded, never Math/mt_rand), store ONLY a
+     hash of it (HMAC-SHA256 with a server secret, or bcrypt), valid 10 minutes (.env VOB_OTP_TTL_MINUTES=10), single use, and invalidate every earlier unused
+     code of that vendor (only the newest code works). Send it by e-mail (template below). Never return the code in the API response, never write it to
+     api_logs / activity_logs / the normal log. If link_token is sent and does not belong to this vendor, still answer the same neutral 200 and send nothing.
+   - Rate limits: resend cooldown 60 seconds per e-mail (VOB_OTP_RESEND_SECONDS=60), at most 5 codes per e-mail per hour and 20 requests per VOB IP per hour:
+     429 { "error": "too_many_attempts", "retry_after": <seconds> } (the neutral message must not tell whether the e-mail exists: apply the limit per e-mail
+     string, also for unknown addresses).
+   - 404 for a bad / missing / stale / replayed envelope (same as login).
+
+2. POST /vendor/login changes: X-Auth-Data = { "email": "...", "otp": "123456", "link_token": "<optional>" }  (no "password" any more).
+   - Verify with a constant-time comparison (hash_equals) against the newest unexpired, unused code of that vendor. On success consume the code at once (single
+     use, also under concurrent requests: use a DB transaction / atomic update), issue the bearer token exactly as today and return the same JSON as today,
+     EXCEPT: remove user.must_change_password (or always send false for one release, then remove). tot / tots / link_token behaviour is unchanged (a valid link
+     on a TOT in "TOT Initiated" still moves it to "Pending with vendor"; a link of another vendor is still 422 link_invalid with no token issued).
+   - Wrong, expired, already used or missing code: 401 { "error": "invalid_credentials" }, identical to every other failure. Each wrong code counts toward the
+     existing lockout (5 failures per vendor e-mail in 15 minutes => 429 too_many_attempts; the Admin unblock clears it and lets the next login through). In
+     addition a single code is dead after 5 wrong tries (the vendor must ask for a new one), and a successful login clears the failure counter as today.
+   - The lockout and the failures are counted per e-mail, never by the VOB IP (same as today).
+
+3. Remove (vendors only):
+   - POST /vendor/password (change password), POST /vendor/password/forgot, POST /vendor/password/reset, the password-reset e-mail, the reset token store, their
+     routes, rate limiters, tests, Postman requests and the "api:auth-header forgot|reset|password" modes. A removed route answers a plain 404.
+   - The temporary password: no generation when a vendor is created / invited / re-invited, no hashing, no "must_change_password" gate (the 403
+     password_change_required answer disappears), no TOT_DEMO_VENDOR_PASSWORD setting.
+   - POST /links/resolve: KEEP first_time_login (true until the vendor has signed in successfully for the first time) together with valid, financial_year,
+     type, vendor_name, email_hint. Only its meaning for VOB changes: it no longer means "temporary password"; VOB may use it for wording such as
+     "Welcome, we will send you a code". Nothing else changes.
+   - KEEP the notification to the TOT initiator (buyer) when a vendor signs in for the first time (the e-mail the Admin sends today, and the history entry /
+     TOT status move "TOT Initiated" -> "Pending with vendor"). It must now fire on the first SUCCESSFUL OTP login (POST /vendor/login with a correct code)
+     for that vendor / TOT, exactly once, never on a code request or a wrong code. Same recipients, same wording, same trigger conditions as today
+     (including a renewal and a vendor who has several TOTs: whatever the current rule is stays). Whatever flag or timestamp the Admin uses today to know
+     it is the first login (for example first_login_at / first_time_login / the status move) must keep working without a password: do not derive it from
+     must_change_password, because that column goes away. Add a Pest test: first OTP login sends the buyer e-mail once, a second login does not.
+
+4. Database (new migration; do not edit old ones; keep existing vendors and TOTs):
+   - Create table vendor_login_otps: id, user_id (FK to the vendor user), code_hash, link_id (nullable, the invitation link it was requested with), attempts
+     (unsigned tiny int, default 0), expires_at, consumed_at (nullable), requested_ip (nullable, for the audit only), created_at. Index (user_id, created_at) and
+     expires_at. A scheduled command purges rows older than 2 days (daily).
+   - Vendor users: make the password column nullable and set it to NULL for every vendor (staff keep theirs), drop must_change_password for vendors (or drop
+     the column if staff do not use it), drop the password-reset token table / rows of vendors. Existing vendor bearer tokens may stay until they expire or
+     are revoked once at deploy time (say which in the migration notes). down(): document that it cannot restore passwords.
+   - A vendor account must still be unique by e-mail (the e-mail is the username). Keep the existing "active" flag; an inactive vendor never gets a code.
+
+5. E-mails (queue them; log driver when TOT_SKIP_THIRD_PARTY=true):
+   - Vendor invitation ("Initiate TOT" and "Resend invitation"): REMOVE the temporary password. Show only: "Your username is <vendor e-mail>", the button /
+     link {VOB_URL}/onboard/{token}, and a sentence "Open the link, enter your e-mail address and we will send you a one-time code to sign in. There is no
+     password." Do not put any secret in this mail.
+   - New "Your Lulu sign-in code" mail: the 6-digit code in large type, "valid for 10 minutes, use it once", "If you did not try to sign in, ignore this
+     e-mail; nobody can sign in without the code. Lulu staff never ask for this code." No link in the code mail, no vendor data besides the first name.
+   - Demo: with TOT_DEMO_SHOW_LINK=true also write the code on its own line to storage/logs/laravel.log (never in production; ignored when APP_ENV=production).
+
+6. Admin screens: wherever the Admin can "Reset vendor password" / "Send temporary password" / "Resend invitation": remove the password wording, keep
+   "Resend invitation" (new link, old link dies, e-mail without a password) and "Unblock vendor sign-in" (also clears the OTP failure counter and the active
+   code). Show in the vendor / TOT page the last sign-in time and, if locked, the lock reason "too many wrong codes". Add a new setting group in .env /
+   config: VOB_OTP_TTL_MINUTES=10, VOB_OTP_LENGTH=6, VOB_OTP_MAX_ATTEMPTS=5, VOB_OTP_RESEND_SECONDS=60, VOB_OTP_MAX_PER_HOUR=5, VOB_OTP_MAX_PER_IP_HOUR=20 and
+   list them in .env.example and the README (docs/ENV settings table).
+
+7. Audit / logs: activity_logs entries vendor.otp_requested, vendor.otp_failed, vendor.login (never the code, never the e-mail body); api_logs must redact
+   X-Auth-Data and the "otp" value wherever it could appear (request, response, error text). Mask nothing else differently from today.
+
+8. Security checks to keep or add (list them in docs/SECURITY_CONTROLS.md in the same piece of work): code from a CSPRNG, stored hashed, short life, single use,
+   one active code, per-code attempt cap, constant-time compare, e-mail enumeration impossible (neutral 200 and identical 401, similar timing), resend
+   cooldown and hourly caps, lockout + Admin unblock, no code in any log, HTTPS-only links, the OTP mail has no clickable sign-in link (prevents phishing
+   by forwarding), an old code stops working the moment a new one is requested.
+
+9. Contract and tests: update docs/API_CONTRACT.md (sections 4, 5 "Before login", "Returning vendors", "Forgot password" (delete it), 7 "Login flow",
+   the Postman collection, "api:auth-header otp-request <email>" and "api:auth-header login <email> <otp> [--link]"). Pest tests: neutral answer for known
+   / unknown / inactive / staff e-mails; code sent once and only the newest works; expired, reused, wrong code => identical 401; 5 wrong codes => the code is
+   dead and the lockout applies; the Admin unblock works; resend cooldown and hourly caps (429); link_token of another vendor => 422 link_invalid and no
+   token; must_change_password is gone but first_time_login stays (true before the first successful login, false after), and the buyer's first-login e-mail still goes out once; removed routes answer 404; the invitation mail contains the e-mail but no password; the OTP
+   never appears in api_logs / activity_logs; concurrent use of one code logs in only once.
+```
+
+**New sign-in flow (for the Admin side to implement and VOB to follow):**
+
+1. The vendor opens `{VOB_URL}/onboard/{token}` (first time) or `/login` (later). The page asks for the **e-mail** only.
+2. VOB calls `POST /vendor/otp/request` (`link_token` when the vendor came from the link) and always shows "If the address belongs to a vendor account, a code has been sent" with a 60-second "Send again" timer.
+3. The vendor types the 6-digit code; VOB calls `POST /vendor/login` `{ email, otp, link_token? }`. 200 -> session as today, straight to `/home` (no password step).
+4. 401 `invalid_credentials` -> "The code is not correct or has expired. Request a new code."; 429 -> "Too many attempts. Please wait 15 minutes."
+
+**VOB side (to do once the Admin is done; nothing is changed in VOB yet):** replace the password field on `/sign-in` and `/login` by the two-step e-mail -> code form
+(both values go through the existing encrypted-payload middleware, `DecryptClientPayload`, so the code never travels in clear text in the form either);
+remove `/password`, `/forgot-password`, `/reset-password*` pages, routes, controllers, tests and the "Forgot password?" link; drop the `must_change_password`
+redirect in `AuthController` / `AdminSession`; add a throttled `POST /otp/request` route (same per-IP limiter as sign-in) and keep the 15-minute lockout message; keep
+`api_logs` redaction for `X-Auth-Data` and add the `otp` field to the redaction list; update `docs/SECURITY_CONTROLS.md` (git-ignored) and the README.
+
+---
+
 ## 5. Demo run-book (both apps on one machine)
 
 **Admin Panel `.env`** (names as above; values are yours): `APP_URL=http://127.0.0.1:8000`, `VOB_URL=http://127.0.0.1:8001`, `VOB_ALLOWED_IPS=127.0.0.1`,
 `API_HMAC_SECRET`, `API_RSA_PRIVATE_KEY_PATH`, `API_RSA_KEY_ID=k1`, `TOT_ENFORCE_REQUIRED=false`, `TOT_ENFORCE_DOCUMENTS=false` (optional, makes the demo forgiving),
-`TOT_SKIP_THIRD_PARTY=true`, `TOT_DEMO_VENDOR_PASSWORD=<yours>`, `TOT_DEMO_SHOW_LINK=true`, `TOT_DOCS_DISK=vob_local`,
+`TOT_SKIP_THIRD_PARTY=true`, `TOT_DEMO_SHOW_LINK=true` (the sign-in code is then also in `storage/logs/laravel.log`), `TOT_DOCS_DISK=vob_local`,
 `TOT_DOCS_LOCAL_ROOT=<path to VOB>/storage/app/private`. Keep the queue worker running if mails are queued.
 
 **VOB `.env`**: `ADMIN_API_BASE_URL=http://127.0.0.1:8000/api/v1`, the same `ADMIN_API_HMAC_SECRET` and `ADMIN_API_RSA_KEY_ID`, `ADMIN_API_RSA_PUBLIC_KEY_PATH` pointing at
@@ -575,7 +692,7 @@ comes from the API `validation` rules, so nothing in VOB changes when the Admin 
 (a note appears on the form if they disagree), `APP_URL=http://127.0.0.1:8001`. Run `php artisan migrate`, then `php artisan serve --port=8001`.
 
 1. **Admin (8000):** sign in as the owner / initiator, Initiate TOT for a vendor, choose yourself as a Buyer Reviewer. Copy the vendor link from the TOT page.
-2. **VOB (8001):** open the link in a private window. Sign in with the vendor email and the demo password, choose a new password, then fill in the form
+2. **VOB (8001):** open the link in a private window. Sign in with the vendor email and the code from `storage/logs/laravel.log`, then fill in the form
    (Save Draft / autosave), upload a few PDFs, press "Verify bank account" (instant, the banner says demo), press Submit. The tracker moves to Buyer review and the form turns read-only.
 3. **Admin:** the owner opens the TOT (status "Pending with buyer"), reviews the data and documents, then **Reject** with a comment.
 4. **VOB:** reload: the comment shows, the form is editable and the button says **Resubmit**. Fix something, Resubmit.

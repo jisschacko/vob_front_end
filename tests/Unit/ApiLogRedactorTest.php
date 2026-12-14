@@ -23,6 +23,12 @@ it('removes passwords and tokens at any depth', function () {
         ->and($out['user']['name'])->toBe('Acme');
 });
 
+it('removes the sign-in code at any depth', function () {
+    $out = json_decode($this->r->body(json_encode(['otp' => '482915', 'nested' => ['otp' => '111111'], 'resend_after' => 60])), true);
+
+    expect($out['otp'])->toBe('[REDACTED]')->and($out['nested']['otp'])->toBe('[REDACTED]')->and($out['resend_after'])->toBe(60);
+});
+
 it('masks account, PAN and GST values to their last four characters', function () {
     $out = json_decode($this->r->body(json_encode([
         'bank' => ['account_no' => '123456789012', 'ifsc' => 'HDFC0001234'],

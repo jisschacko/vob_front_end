@@ -10,7 +10,7 @@ use Illuminate\Support\Facades\Http;
  * The only way VOB talks to the Admin Panel API (docs/API_CONTRACT.md).
  *
  * - every call carries the HMAC headers (fresh timestamp + nonce per attempt);
- * - login / password change send credentials only in the encrypted X-Auth-Data header and a random decoy JSON body;
+ * - the OTP request and login send the e-mail and the code only in the encrypted X-Auth-Data header and a random decoy JSON body;
  * - after login the Bearer token is read from the server-side session, never exposed to the browser;
  * - every attempt and its response is written to api_logs (redacted).
  *
@@ -36,12 +36,26 @@ class AdminApiClient
     }
 
     /**
-     * POST /vendor/login. On 200 the token and user are stored in the server-side session.
-     * A 401 here means wrong credentials, so it is returned, not thrown.
+     * POST /vendor/otp/request. The e-mail (and the invitation token, when the vendor came by link) go only in X-Auth-Data.
+     * The answer is the same neutral 200 for every address; a 429 carries retry_after.
      */
-    public function login(string $email, string $password, ?string $linkToken = null): Response
+    public function requestOtp(string $email, ?string $linkToken = null): Response
     {
-        $fields = ['email' => $email, 'password' => $password];
+        $fields = ['email' => $email];
+        if ($linkToken !== null && $linkToken !== '') {
+            $fields['link_token'] = $linkToken;
+        }
+
+        return $this->send('POST', 'vendor/otp/request', $this->decoyBody(), bearer: false, authData: $this->envelope->encrypt($fields));
+    }
+
+    /**
+     * POST /vendor/login with the e-mailed one-time code. On 200 the token and user are stored in the server-side session.
+     * A 401 here means a wrong / expired / used code (or anything else), so it is returned, not thrown.
+     */
+    public function login(string $email, string $otp, ?string $linkToken = null): Response
+    {
+        $fields = ['email' => $email, 'otp' => $otp];
         if ($linkToken !== null && $linkToken !== '') {
             $fields['link_token'] = $linkToken;
         }
@@ -55,38 +69,7 @@ class AdminApiClient
         return $response;
     }
 
-    /** POST /vendor/password/forgot (before login). The e-mail goes only in X-Auth-Data; the answer is the same for every address. */
-    public function forgotPassword(string $email): Response
-    {
-        return $this->send('POST', 'vendor/password/forgot', $this->decoyBody(), bearer: false, authData: $this->envelope->encrypt(['email' => $email]));
-    }
-
-    /** POST /vendor/password/reset (before login). The token from the emailed link and the new password go only in X-Auth-Data. */
-    public function resetPassword(string $token, string $newPassword): Response
-    {
-        return $this->send('POST', 'vendor/password/reset', $this->decoyBody(), bearer: false, authData: $this->envelope->encrypt([
-            'token' => $token,
-            'new_password' => $newPassword,
-        ]));
-    }
-
     // ---- After login (signature + Bearer) ----------------------------------------------------------------------------
-
-    /** POST /vendor/password. Credentials only in X-Auth-Data. */
-    public function changePassword(string $currentPassword, string $newPassword): Response
-    {
-        $response = $this->send('POST', 'vendor/password', $this->decoyBody(), authData: $this->envelope->encrypt([
-            'current_password' => $currentPassword,
-            'new_password' => $newPassword,
-        ]));
-
-        if ($response->successful()) {
-            $this->session->markPasswordChanged();
-        }
-
-        return $response;
-    }
-
     /** POST /vendor/logout, then forget the token even if Admin was unreachable. */
     public function logout(): void
     {
