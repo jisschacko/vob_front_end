@@ -71,7 +71,7 @@ describe('the encrypted sign-in form', function () {
 
         expect($html)->toMatch('/<input id="otp" name="otp" type="password"[^>]*data-secure-show/')->toContain('data-toggle-password="otp"')->toContain('data-submit-label');
         $js = file_get_contents(public_path('js/secure-form.js'));
-        expect($js)->toContain('data-secure-show')->toContain('f.value = enc')->toContain('Encrypting securely')->not->toMatch('/=>|\blet\b|\bconst\b/');
+        expect($js)->toContain('data-secure-show')->toContain('f.value = enc')->toContain('Verifying credentials')->not->toMatch('/=>|\blet\b|\bconst\b/');
         $this->flushSession();
         expect(secureForm()[2])->not->toContain('data-secure-show'); // the e-mail step stays a normal e-mail field
     });

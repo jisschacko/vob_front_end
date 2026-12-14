@@ -130,7 +130,7 @@
           if (eye) eye.hidden = true;
         });
         var label = form.querySelector('[data-submit-label]');
-        if (shown && label) label.textContent = 'Encrypting securely...';
+        if (shown && label) label.textContent = 'Verifying credentials...';
         window.setTimeout(function () {
           each(fields, function (f) { f.disabled = true; }); // disabled fields are not posted: only `enc` (and the CSRF token) leaves the browser
           form.submit();
