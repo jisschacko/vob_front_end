@@ -128,6 +128,57 @@
     }
   }
 
+  // ---- "Add more": append a blank row to a list table (the Save Draft round trip still adds one too) ------------------------
+  document.querySelectorAll('[data-list-add]').forEach(function (btn) {
+    var section = btn.dataset.listAdd;
+    var table = form.querySelector('table[data-list-rows="' + section + '"]');
+    if (!table) return;
+    var prefix = 'form[' + section + '][';
+    var re = new RegExp('^form\\[' + section + '\\]\\[(\\d+)\\]');
+    btn.addEventListener('click', function () {
+      var rows = Array.prototype.filter.call(table.querySelectorAll('tr'), function (tr) { return tr.querySelector('[name^="' + prefix + '"]'); });
+      if (!rows.length) return;
+      var last = rows[rows.length - 1], max = -1;
+      rows.forEach(function (tr) { tr.querySelectorAll('[name^="' + prefix + '"]').forEach(function (i) { var m = i.name.match(re); if (m) max = Math.max(max, parseInt(m[1], 10)); }); });
+      var oldIdx = (last.querySelector('[name^="' + prefix + '"]').name.match(re) || [])[1], next = max + 1;
+      var tr = last.cloneNode(true);
+      tr.querySelectorAll('[name^="' + prefix + '"]').forEach(function (i) {
+        i.name = i.name.replace('[' + section + '][' + oldIdx + ']', '[' + section + '][' + next + ']');
+        if (i.id) i.id = i.id.replace(section + '-' + oldIdx + '-', section + '-' + next + '-');
+        i.value = '';
+        i.style.height = '';
+      });
+      tr.querySelectorAll('.error, [data-live-error]').forEach(function (n) { n.remove(); });
+      last.parentNode.insertBefore(tr, last.nextSibling);
+      var first = tr.querySelector('[name^="' + prefix + '"]');
+      if (first) first.focus();
+    });
+  });
+
+  // ---- No past dates: a new or changed date must be today or later (a saved date sent back unchanged is fine) --------------
+  function localToday() {
+    var d = new Date();
+    return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
+  }
+  form.addEventListener('change', function (e) {
+    var input = e.target;
+    if (!input.matches || !input.matches('input[data-no-past]')) return;
+    var msg = input.parentNode.querySelector('[data-past-error]');
+    if (input.value && input.value < localToday() && input.value !== input.dataset.orig) {
+      input.value = '';
+      if (!msg) {
+        msg = document.createElement('p');
+        msg.className = 'error';
+        msg.setAttribute('role', 'alert');
+        msg.setAttribute('data-past-error', '');
+        input.insertAdjacentElement('afterend', msg);
+      }
+      msg.textContent = 'A past date cannot be selected. Choose today or a later date.';
+    } else if (msg) {
+      msg.remove();
+    }
+  }, true);
+
   // ---- autosave (same call as Save Draft, answered as JSON) -----------------------------------------------------------
   function save() {
     if (saving) return saving;

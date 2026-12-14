@@ -12,6 +12,8 @@
     $masked = $page->isMasked($path);
     $listed = in_array($path, $page->requiredFields(), true);
     $inputType = ['line' => 'text', 'tel' => 'tel', 'email' => 'email', 'number' => 'number', 'date' => 'date'][$type] ?? 'text';
+    $today = now(config('vob.display_timezone'))->format('Y-m-d');
+    $stored = $inputType === 'date' ? substr((string) $val, 0, 10) : '';
     $demoVerified = $page->demoVerified($path);
     $verify = $page->verifyKind($path); // pan | gstin | ifsc | bank: checked by Cashfree in the background when the vendor leaves the box
     $verifyUrl = ['pan' => 'verify.pan', 'gstin' => 'verify.gstin', 'ifsc' => 'verify.ifsc'][$verify ?? ''] ?? ($path === 'bank.account_no_confirm' ? 'verify.bank' : null);
@@ -83,7 +85,7 @@
     @default
         <input class="{{ $class }}" type="{{ $inputType }}" id="{{ $id }}" name="{{ $name }}" maxlength="{{ $max }}"
             @if ($inputType === 'number') min="0" @isset($f['max']) max="{{ $f['max'] }}" @endisset step="any" @endif
-            @if ($inputType === 'date') value="{{ substr((string) $val, 0, 10) }}" @else value="{{ $val }}" @endif
+            @if ($inputType === 'date') value="{{ $stored }}" data-no-past data-orig="{{ $stored }}" @if ($stored === '' || $stored >= $today) min="{{ $today }}" @endif @else value="{{ $val }}" @endif
             @if ($masked) placeholder="{{ $page->raw($path) }} (leave blank to keep)" autocomplete="off" @endif
             @isset($f['ifsc']) data-ifsc autocapitalize="characters" spellcheck="false" @endisset
             @isset($f['aria']) aria-label="{{ $f['aria'] }}" @endisset

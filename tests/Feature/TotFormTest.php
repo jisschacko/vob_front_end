@@ -483,3 +483,21 @@ describe('Vendor Payment Terms dropdowns (API_CONTRACT.md "Vendor Payment Terms"
             ->and($html)->not->toMatch('/<select[^>]*name="form\[payment_terms\]\[y_days\]"[^>]* disabled/');
     });
 });
+
+describe('Margin & Rebate "Add more" and no past dates', function () {
+    it('offers an Add more button under the margins table', function () {
+        $html = page()->getContent();
+
+        expect($html)->toContain('data-list-add="margins"')->toContain('data-list-rows="margins"')
+            ->and(file_get_contents(public_path('js/tot-form.js')))->toContain('data-list-add');
+    });
+
+    it('sets min to today on date inputs, except where the saved date is already earlier', function () {
+        $today = now(config('vob.display_timezone'))->format('Y-m-d');
+        $html = page(T::detail(['form' => ['business_terms' => ['period_from' => '2020-01-01', 'period_to' => null]]]))->getContent();
+
+        expect($html)->toMatch('/<input[^>]*name="form\[business_terms\]\[period_to\]"[^>]*min="'.$today.'"/')
+            ->and($html)->not->toMatch('/<input[^>]*name="form\[business_terms\]\[period_from\]"[^>]*min=/')
+            ->and($html)->toContain('data-orig="2020-01-01"');
+    });
+});

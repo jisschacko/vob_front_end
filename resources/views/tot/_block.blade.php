@@ -70,8 +70,9 @@
 
 @elseif ($kind === 'list_table')
     @php $rows = $page->listRows($b[1], $b[2]) @endphp
+    @php $addMore = $b[1] === 'margins' && ! $page->isLocked('margins') @endphp
     <div class="table-scroll">
-        <table class="mini">
+        <table class="mini" @if ($addMore) data-list-rows="{{ $b[1] }}" @endif>
             <tr>@foreach ($b[3] as $h)<th>{{ $h }}</th>@endforeach</tr>
             @foreach ($rows as $i => $row)
                 <tr>
@@ -82,7 +83,11 @@
             @endforeach
         </table>
     </div>
-    <p class="help">Save the draft to get an extra blank row.</p>
+    @if ($addMore)
+        <p><button type="button" class="btn btn-secondary" data-list-add="{{ $b[1] }}">+ Add more</button></p>
+    @else
+        <p class="help">Save the draft to get an extra blank row.</p>
+    @endif
 
 @elseif ($kind === 'categories')
     <div class="toggle-grid">
