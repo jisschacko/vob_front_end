@@ -205,3 +205,10 @@ it('only changes state with POST', function () {
     $this->put('/dpdp-notice')->assertStatus(405);
     $this->delete('/dpdp/withdraw')->assertStatus(405);
 });
+
+it('has a logo header on the notice and withdrawal pages that leads to the sign-in page', function () {
+    foreach (['/dpdp-notice', '/dpdp-notice?lang=hi', '/dpdp/withdraw'] as $path) {
+        $this->get($path)->assertOk()->assertSee('class="dpdp-header"', false)
+            ->assertSee('<a href="'.route('login').'" aria-label="Go to the sign-in page"><img src="', false);
+    }
+});

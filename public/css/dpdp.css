@@ -17,3 +17,13 @@
 .dpdp-links a { color:inherit; text-decoration:underline; }
 .dpdp-header { max-width:860px; margin:0 auto 20px; padding:8px 0 14px; border-bottom:1px solid #e3d9ae; }
 .dpdp-header img { height:48px; width:auto; display:block; }
+/* Every link in the notice, withdrawal and confirmation pages (the language switch, mail / withdraw / notice links) */
+.dpdp a:not(.btn) { color:#1f7a3d; text-decoration:underline; text-underline-offset:2px; }
+.dpdp a:not(.btn):hover, .dpdp a:not(.btn):focus-visible { color:#0e1a2e; }
+.dpdp .dpdp-lang a { font-weight:600; }
+.dpdp-header a { text-decoration:none; }
+/* Buttons on the DPDP pages (Sign in, I agree, Withdraw): the same green as "Send code" on the sign-in page; "I do not agree" is the outlined twin */
+.dpdp .btn { display:inline-flex; align-items:center; justify-content:center; min-height:48px; padding:0 28px; border:2px solid #0E7A3B; border-radius:12px; background:#0E7A3B; color:#fff; font:inherit; font-size:16px; font-weight:700; text-decoration:none; cursor:pointer; }
+.dpdp .btn:hover, .dpdp .btn:focus-visible { background:#0A5C2C; border-color:#0A5C2C; color:#fff; text-decoration:none; }
+.dpdp .btn-secondary { background:#fff; color:#0E7A3B; }
+.dpdp .btn-secondary:hover, .dpdp .btn-secondary:focus-visible { background:#0E7A3B; border-color:#0E7A3B; color:#fff; }
