@@ -29,6 +29,13 @@ class EnsureVendorSession
         }
         $this->session->touch();
 
+        // DPDP: nothing but the notice, the withdrawal and sign-out until the current notice is accepted (the Admin refuses the calls as well)
+        if ($this->session->consentRequired() && ! $request->routeIs('dpdp.*', 'logout')) {
+            return $request->expectsJson()
+                ? response()->json(['error' => 'consent_required', 'redirect' => route('dpdp.notice')], 403)
+                : redirect()->route('dpdp.notice');
+        }
+
         return $next($request);
     }
 }

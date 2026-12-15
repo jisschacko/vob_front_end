@@ -196,6 +196,7 @@
         return false;
       }
       return r.json().then(function (j) {
+        if (j.error === 'consent_required' && j.redirect) { window.location = j.redirect; return false; } // a new DPDP notice: accept it first
         if (j.saved) { say('Draft saved ' + j.saved_at); return true; }
         say((j.message || 'Draft not saved.') + ' Use Save Draft to see what needs correcting.', true);
         return false;

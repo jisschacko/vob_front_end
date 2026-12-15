@@ -69,7 +69,27 @@ class AdminApiClient
         return $response;
     }
 
+    /** GET /dpdp/notice (before login, signature only). The text, languages and labels are the Admin's; VOB shows them as they are. */
+    public function dpdpNotice(string $language = 'en'): Response
+    {
+        return $this->send('GET', 'dpdp/notice', null, bearer: false, query: ['lang' => $language]);
+    }
+
     // ---- After login (signature + Bearer) ----------------------------------------------------------------------------
+
+    /** POST /vendor/consent: accept or decline the DPDP notice. client_ip / user_agent are the vendor's own (VOB is the only caller the Admin sees). */
+    public function consent(string $noticeVersion, string $language, bool $accepted, string $clientIp, string $userAgent): Response
+    {
+        return $this->send('POST', 'vendor/consent', [
+            'notice_version' => $noticeVersion, 'language' => $language, 'accepted' => $accepted, 'client_ip' => $clientIp, 'user_agent' => $userAgent,
+        ]);
+    }
+
+    /** POST /vendor/consent/withdraw (works even when consent is missing). */
+    public function withdraw(string $language, string $clientIp, string $userAgent): Response
+    {
+        return $this->send('POST', 'vendor/consent/withdraw', ['confirm' => true, 'language' => $language, 'client_ip' => $clientIp, 'user_agent' => $userAgent]);
+    }
     /** POST /vendor/logout, then forget the token even if Admin was unreachable. */
     public function logout(): void
     {
@@ -174,6 +194,12 @@ class AdminApiClient
                 $this->session->forget();
 
                 throw new AdminApiUnauthenticatedException('The Admin API session has expired.');
+            }
+
+            if ($bearer && $response->status() === 403 && $response->json('error') === 'consent_required') {
+                $this->session->requireConsent();
+
+                throw new AdminApiConsentRequiredException('The DPDP notice has not been accepted.');
             }
 
             return $response;

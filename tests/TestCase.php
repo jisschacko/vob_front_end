@@ -24,6 +24,14 @@ abstract class TestCase extends BaseTestCase
         $_ENV['APP_KEY'] = $_SERVER['APP_KEY'] = 'base64:'.base64_encode(random_bytes(32));
         putenv('APP_KEY='.$_ENV['APP_KEY']);
 
-        return parent::createApplication();
+        $app = parent::createApplication();
+
+        // RefreshDatabase wipes the database it runs against. If the configuration is cached (php artisan config:cache / optimize) the test
+        // settings in phpunit.xml are ignored and the tests would run on the real database, so stop before anything is touched.
+        if (config('database.default') !== 'sqlite' || config('database.connections.sqlite.database') !== ':memory:') {
+            throw new \RuntimeException('Refusing to run: the tests would use the real database ('.config('database.default').'). Run `php artisan config:clear` first.');
+        }
+
+        return $app;
     }
 }

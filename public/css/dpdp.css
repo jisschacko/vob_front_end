@@ -1,0 +1,19 @@
+/* DPDP notice, withdrawal and confirmation pages. No inline style anywhere (CSP). */
+.dpdp { max-width:860px; margin:0 auto; line-height:1.6; }
+.dpdp h1 { font-size:24px; margin:8px 0 4px; }
+.dpdp h2 { font-size:18px; margin:24px 0 6px; }
+.dpdp-org, .dpdp-version { color:#6b7690; margin:0 0 12px; font-size:13px; }
+.dpdp-lang { display:flex; gap:12px; align-items:center; font-size:14px; margin:0 0 12px; }
+.dpdp-lang strong { color:#0e1a2e; }
+.dpdp-table { width:100%; border-collapse:collapse; margin:16px 0; font-size:14px; }
+.dpdp-table th, .dpdp-table td { border:1px solid #d9dde7; padding:8px 10px; text-align:left; vertical-align:top; }
+.dpdp-table th { background:#f5f6fa; }
+.dpdp-actions { display:flex; flex-wrap:wrap; gap:12px; align-items:center; margin:24px 0; }
+.dpdp-confirm { display:flex; gap:8px; align-items:flex-start; flex:1 0 100%; }
+.dpdp-error { color:#b42318; flex:1 0 100%; margin:0; }
+.dpdp-outcome { padding-left:20px; }
+.dpdp-request { font-size:18px; }
+.dpdp-links { display:flex; gap:8px; justify-content:center; flex-wrap:wrap; font-size:12.5px; padding:16px 0 4px; color:#6b7690; }
+.dpdp-links a { color:inherit; text-decoration:underline; }
+.dpdp-header { max-width:860px; margin:0 auto 20px; padding:8px 0 14px; border-bottom:1px solid #e3d9ae; }
+.dpdp-header img { height:48px; width:auto; display:block; }

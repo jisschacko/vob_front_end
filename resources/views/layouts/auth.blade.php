@@ -7,6 +7,7 @@
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>@yield('title', 'Sign in') | PartnerOne</title>
     <link rel="stylesheet" href="{{ asset('css/auth.css') }}">
+    <link rel="stylesheet" href="{{ asset('css/dpdp.css') }}">
 </head>
 <body class="auth-body">
 @if (\App\Support\EnforcementSwitches::developmentMode())
@@ -71,6 +72,7 @@
         </div>
 
         <div class="auth-footer">
+            @include('partials.dpdp-links')
             <div class="auth-secure">
                 <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"></path></svg>
                 Secured connection · Authorised users only

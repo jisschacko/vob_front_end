@@ -95,7 +95,8 @@ class AuthController extends Controller
         if ($response->successful() && $session->check()) {
             $session->forgetOtpRequest();
 
-            return redirect()->route('home');
+            // a vendor who came from "Withdraw DPDP consent" goes back there; otherwise home (the consent screen comes first when it is due)
+            return redirect()->route(session()->pull('dpdp.after_login') ? 'dpdp.withdraw' : 'home');
         }
 
         if ($page === 'sign-in' && $response->status() === 422) { // code fine, invitation link wrong / for another vendor / replaced

@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\AuthController;
+use App\Http\Controllers\DpdpController;
 use App\Http\Controllers\FieldVerificationController;
 use App\Http\Controllers\OnboardController;
 use App\Http\Controllers\TotController;
@@ -36,7 +37,14 @@ foreach (['login', 'sign-in'] as $page) {
     Route::post("/$page", [AuthController::class, 'verifyCode'])->middleware(['throttle:sign-in', 'client.decrypt:otp'])->name("$page.verify");
 }
 
+// DPDP: the notice and the withdrawal page are public (linked from every footer); the choices are POSTs for a signed-in vendor.
+Route::get('/dpdp-notice', [DpdpController::class, 'notice'])->name('dpdp.notice');
+Route::get('/dpdp/withdraw', [DpdpController::class, 'withdrawForm'])->name('dpdp.withdraw');
+Route::get('/dpdp/withdrawn', [DpdpController::class, 'withdrawn'])->name('dpdp.withdrawn');
+
 Route::middleware('vendor')->group(function () {
+    Route::post('/dpdp-notice', [DpdpController::class, 'decide'])->middleware('throttle:20,1')->name('dpdp.consent');
+    Route::post('/dpdp/withdraw', [DpdpController::class, 'withdraw'])->middleware('throttle:5,1')->name('dpdp.withdraw.store');
     Route::get('/tots', [TotListController::class, 'index'])->name('tots.index');
     Route::post('/tots/select', [TotListController::class, 'select'])->name('tots.select');
     // Background Cashfree checks while the vendor fills the form (POST + CSRF; each call can cost money, hence the throttles)

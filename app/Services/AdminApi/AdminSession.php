@@ -18,6 +18,8 @@ class AdminSession
 
     private const TOTS = 'admin_api.tots';
 
+    private const CONSENT = 'admin_api.consent';
+
     private const STARTED = 'admin_api.started_at';
 
     private const SEEN = 'admin_api.last_seen';
@@ -30,6 +32,7 @@ class AdminSession
         session()->put(self::USER, $login['user'] ?? []);
         session()->put(self::TOT, $login['tot'] ?? null);
         session()->put(self::TOTS, array_values((array) ($login['tots'] ?? [])));
+        session()->put(self::CONSENT, (array) ($login['consent'] ?? ['required' => false]));
         session()->put(self::STARTED, time());
         session()->put(self::SEEN, time());
     }
@@ -72,6 +75,26 @@ class AdminSession
     public function userPublicId(): ?string
     {
         return $this->user()['id'] ?? null;
+    }
+
+    // ---- DPDP consent: the login answer says whether the vendor still has to accept the notice (the Admin enforces it as well) ---------
+
+    public function consentRequired(): bool
+    {
+        return (bool) data_get(session(self::CONSENT), 'required', false);
+    }
+
+    /** @param array<string,mixed> $consent the Admin's consent object */
+    public function markConsentAccepted(array $consent): void
+    {
+        session()->put(self::CONSENT, $consent + ['required' => false]);
+        session()->put(self::CONSENT.'.required', false);
+    }
+
+    /** The Admin answered 403 consent_required (a new notice version in the middle of a session, or a skipped screen). */
+    public function requireConsent(): void
+    {
+        session()->put(self::CONSENT.'.required', true);
     }
 
     // ---- Sign-in code step: which e-mail a code was asked for (server-side only, never in a URL) ------------------------------
@@ -191,7 +214,7 @@ class AdminSession
     /** Drop the token and vendor data (logout, 401, expiry). */
     public function forget(): void
     {
-        session()->forget([self::TOKEN, self::USER, self::TOT, self::TOTS, self::STARTED, self::SEEN, self::CHECKS, self::OTP]);
+        session()->forget([self::TOKEN, self::USER, self::TOT, self::TOTS, self::STARTED, self::SEEN, self::CHECKS, self::OTP, self::CONSENT]);
         session()->regenerate();
     }
 }
