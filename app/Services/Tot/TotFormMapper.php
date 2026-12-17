@@ -233,6 +233,7 @@ class TotFormMapper
         'vendor_details.vendor_accounting_group',
         'payment_terms.reconciliation_type',
         'vendor_details.agreement_no',
+        'vendor_details.registration_type', // chosen by the buyer when initiating the TOT (New / Renewal)
         'vendor_details.vendor_code',
         'signatories.bda_lulu',
     ];

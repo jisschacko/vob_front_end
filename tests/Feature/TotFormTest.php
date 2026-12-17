@@ -501,3 +501,49 @@ describe('Margin & Rebate "Add more" and no past dates', function () {
             ->and($html)->toContain('data-orig="2020-01-01"');
     });
 });
+
+describe('Renewal TOTs (API_CONTRACT.md "Renewal TOTs")', function () {
+    function renewalPage(): string
+    {
+        return page(T::detail([
+            'tot' => ['type' => 'renew', 'financial_year' => '2027-28'],
+            'form' => [
+                'vendor_details' => ['agreement_no' => 'TOT/2027/0042', 'registration_type' => 'Renewal', 'vendor_name' => 'Acme Foods Pvt Ltd'],
+                'bank' => ['account_name' => null, 'bank_name_address' => null, 'account_no' => null, 'ifsc' => null, 'verification_status' => 'pending'],
+            ],
+            'documents' => [['id' => 78, 'type' => 'gst_certificate', 'name' => 'gst-2026.pdf', 'size' => 2048, 'uploaded_at' => '2026-10-20']],
+            'required_documents' => ['pan_certificate', 'cancelled_cheque', 'rtgs_form'],
+        ]))->getContent();
+    }
+
+    it('labels the renewal in the header and shows its own TOT NO', function () {
+        $html = renewalPage();
+
+        expect($html)->toContain('Terms of Trade 2027-28 (Renewal)')->toContain('TOT NO:')->toContain('TOT/2027/0042');
+    });
+
+    it('leaves the bank section empty, tells the vendor to enter the account and shows verification as pending', function () {
+        $html = renewalPage();
+
+        expect($html)->toContain('On a renewal the bank details start empty')->toContain('Pending')
+            ->toMatch('/name="form\[bank\]\[account_no\]"[^>]*value=""/');
+    });
+
+    it('shows the copied certificate as uploaded with Replace, and the cheque and RTGS form as still to upload', function () {
+        $html = renewalPage();
+
+        expect($html)->toContain('gst-2026.pdf')->toContain('Replace File')->toContain('No file uploaded yet.');
+    });
+
+    it('shows Registration Type as a disabled, buyer-selected field', function () {
+        $html = renewalPage();
+
+        expect($html)->toMatch('/<select[^>]*name="form\[vendor_details\]\[registration_type\]"[^>]*disabled/');
+    });
+
+    it('does not mention renewal on an ordinary TOT', function () {
+        $html = page()->getContent();
+
+        expect($html)->not->toContain('(Renewal)')->not->toContain('On a renewal the bank details');
+    });
+});

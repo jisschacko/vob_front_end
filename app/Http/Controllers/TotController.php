@@ -54,6 +54,7 @@ class TotController extends Controller
 
         $detail = $response->json();
         $request->session()->put('tot.locked', array_values((array) ($detail['locked_fields'] ?? [])));
+        $detail['tot']['type'] ??= $tot['type'] ?? null; // the list / login rows carry the type even when the detail's tot block does not
         $page = new TotPage($detail, $this->masters, $this->mapper, $request->session()->get('errors')?->getBag('default') ?? new MessageBag);
 
         return view('tot.show', [
@@ -61,7 +62,7 @@ class TotController extends Controller
             'tot' => $page->tot(),
             'progress' => $detail['progress'] ?? ['steps' => []],
             'vendorName' => $page->tot()['vendor_name'] ?? ($tot['vendor_name'] ?? null),
-            'subtitle' => isset($page->tot()['financial_year']) ? 'Terms of Trade '.$page->tot()['financial_year'] : null,
+            'subtitle' => isset($page->tot()['financial_year']) ? 'Terms of Trade '.$page->tot()['financial_year'].($page->isRenewal() ? ' (Renewal)' : '') : null,
             'draftSavedAt' => $detail['draft_saved_at'] ?? null,
             'currentNote' => $page->reviewerComments() !== [] && $page->editable() ? 'Action needed: see reviewer comments' : null,
         ]);

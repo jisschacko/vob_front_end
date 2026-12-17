@@ -45,7 +45,7 @@
     <p class="help bank-status">Bank account verification:
         <strong>{{ ['verified' => 'Verified', 'failed' => 'Verification failed', 'pending' => 'Pending'][$status] ?? ucfirst($status) }}</strong>.
         @if ($status === 'verified' && ($ref = $page->bankVerification())['reference']) (reference {{ $ref['reference'] }}@if ($ref['verified_at']), {{ \Illuminate\Support\Carbon::parse($ref['verified_at'])->setTimezone(config('vob.display_timezone'))->format('d-M-Y, h:i A') }}@endif) @endif
-        Changing the account name, number or IFS code resets it; on a renewal the account is always verified again.</p>
+        Changing the account name, number or IFS code resets it.@if ($page->isRenewal()) On a renewal the bank details start empty: enter the account again, it is verified before you submit.@endif</p>
     {{-- No "Verify bank account" button: Cashfree checks the account in the background when the vendor leaves the bank fields (field-verify.js). --}}
 
 @elseif ($kind === 'table')
