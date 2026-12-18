@@ -5,6 +5,7 @@ use App\Http\Controllers\DpdpController;
 use App\Http\Controllers\FieldVerificationController;
 use App\Http\Controllers\OnboardController;
 use App\Http\Controllers\TotController;
+use App\Http\Controllers\SignedTotController;
 use App\Http\Controllers\TotDocumentController;
 use App\Http\Controllers\TotListController;
 use Illuminate\Support\Facades\Route;
@@ -53,6 +54,8 @@ Route::middleware('vendor')->group(function () {
     Route::post('/verify/ifsc', [FieldVerificationController::class, 'ifsc'])->middleware('throttle:30,1')->name('verify.ifsc');
     Route::post('/verify/bank', [FieldVerificationController::class, 'bank'])->middleware('throttle:10,1')->name('verify.bank');
     Route::get('/home', [TotController::class, 'show'])->name('home');
+    Route::get('/tot/signed', [SignedTotController::class, 'show'])->name('tot.signed');
+    Route::get('/tot/signed/file', [SignedTotController::class, 'file'])->middleware('throttle:30,1')->name('tot.signed.file');
     Route::post('/tot/draft', [TotController::class, 'save'])->name('tot.draft');
     Route::post('/tot/submit', [TotController::class, 'submit'])->middleware('throttle:10,1')->name('tot.submit');
     Route::post('/tot/autosave', [TotController::class, 'autosave'])->middleware('throttle:60,1')->name('tot.autosave');

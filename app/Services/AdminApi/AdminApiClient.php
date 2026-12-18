@@ -182,7 +182,7 @@ class AdminApiClient
                 continue;
             }
 
-            $this->log($method, $url, $headers, $rawBody, $response->status(), $response->body(), $started);
+            $this->log($method, $url, $headers, $rawBody, $response->status(), $this->loggableBody($response), $started);
 
             if ($response->serverError() && $attempt < $attempts) {
                 $this->pause($attempt, $attempts);
@@ -206,6 +206,14 @@ class AdminApiClient
         }
 
         throw new AdminApiUnavailableException('The Admin API could not be reached.', 0, $lastException);
+    }
+
+    /** A file (the signed agreement PDF) is never written to api_logs: only its type and size. */
+    private function loggableBody(Response $response): string
+    {
+        $type = strtolower((string) $response->header('Content-Type'));
+
+        return $type === '' || str_contains($type, 'json') || str_contains($type, 'text') ? $response->body() : '[file '.$type.', '.strlen($response->body()).' bytes]';
     }
 
     /** Random fields the Admin ignores; the real credentials travel only in X-Auth-Data. */

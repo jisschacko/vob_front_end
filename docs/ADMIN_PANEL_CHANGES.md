@@ -750,6 +750,20 @@ After the Admin is done VOB can also show the vendor a hint ("Contact your Lulu 
 
 **VOB side (done):** the list shows `agreement_no` from the row (or "-" while it is missing), a status without `status_label` is shown readable (`renewed_by_parent` -> "Renewed by parent"), and the Parent Code error is shown under the field.
 
+## 23. Signed agreement for the vendor: view only (`GET /tots/{id}/signed-agreement`) and the data for the "synced to SAP" status bar - Status: TO DO in the Admin repo (no migration)
+
+**Why:** after all four signers have signed (`esign_completed`) and later when the TOT is synced to SAP, the vendor must be able to read the signed agreement in VOB ("View Signed TOT" button in the header), without a way to download it. API_CONTRACT.md 5D says the PDF is "never part of the vendor API"; this item adds one read-only stream for the owner of the TOT. VOB also needs two values it may not get today.
+
+**Prompt for the Admin Panel repo:**
+
+> 1. **New endpoint `GET /tots/{id}/signed-agreement`** (vendor bearer token + HMAC signature like the other TOT calls; the TOT must belong to the signed-in vendor, else 404). When the TOT's e-sign is completed (`status` is `esign_completed`, `synced_to_sap` or `synced_to_vistex`) it streams the **signed** agreement PDF (the final PDF eMudhra returns, not the unsigned one) with `Content-Type: application/pdf`, `Content-Disposition: inline` (no `filename`), `Cache-Control: no-store` and `X-Content-Type-Options: nosniff`. Before that, or when no signed file is stored: **404** `{ "error": "not_found" }`. No download route, no signed URL, nothing in `documents[]`. Log the view on the TOT timeline ("Vendor viewed the signed agreement"). Add a rate limit (30 per minute per vendor).
+> 2. **`GET /tots/{id}` for `synced_to_sap` and `synced_to_vistex`:** return `form.vendor_details.vendor_code` (= `tot_vendor_details.vendor_code`, the SAP vendor code, read only) and keep returning the top-level `esign` object (`status: "completed"`, `completed_at`) for these statuses too (today it is `null` unless the TOT is `approved` or `esign_initiated`). `progress` may stay as it is: VOB replaces the stages itself once the status is `synced_to_sap` and the vendor code is present.
+> 3. Update API_CONTRACT.md (new endpoint, `esign` / `vendor_code` notes, and the sentence in 5D that says the PDF is never part of the vendor API) and add tests: owner gets the PDF with those headers; another vendor 404; not signed yet 404; no `Content-Disposition` filename.
+
+**VOB side (done):** header button "View Signed TOT" (when the status is `esign_completed`, `synced_to_sap` or `synced_to_vistex`, or `esign.status` is `completed`); viewer page `/tot/signed` with the PDF in a frame (toolbar hidden), a watermark with the vendor's name and the time, no print, and shortcut / context-menu blocking; the PDF is passed through with the headers above and is never written to `api_logs`. Once the status is `synced_to_sap` (or `synced_to_vistex`) **and** the vendor code is present, the status bar shows only "TOT Agreement Completed" and "Your Partner Code : <code>"; before that the approval stages show as before.
+
+**Be aware (limits of a browser):** a vendor can always photograph the screen or use an operating-system screenshot tool; no web page can stop that. The viewer removes the easy routes (download, print, copy, save shortcuts, context menu) and hides the pages on PrintScreen / printing / a background tab, and the watermark marks every capture. If a stronger control is required, the Admin could return the pages as watermarked images instead of a PDF (one image per page, `GET /tots/{id}/signed-agreement/pages/{n}`); tell VOB if you want that.
+
 ## 5. Demo run-book (both apps on one machine)
 
 **Admin Panel `.env`** (names as above; values are yours): `APP_URL=http://127.0.0.1:8000`, `VOB_URL=http://127.0.0.1:8001`, `VOB_ALLOWED_IPS=127.0.0.1`,

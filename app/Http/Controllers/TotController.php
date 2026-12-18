@@ -60,7 +60,8 @@ class TotController extends Controller
         return view('tot.show', [
             'page' => $page,
             'tot' => $page->tot(),
-            'progress' => $detail['progress'] ?? ['steps' => []],
+            'progress' => $page->completionSteps() !== null ? ['steps' => $page->completionSteps()] : ($detail['progress'] ?? ['steps' => []]),
+            'signedTot' => $page->signedAgreementAvailable(),
             'vendorName' => $page->tot()['vendor_name'] ?? ($tot['vendor_name'] ?? null),
             'subtitle' => isset($page->tot()['financial_year']) ? 'Terms of Trade '.$page->tot()['financial_year'].($page->isRenewal() ? ' (Renewal)' : '') : null,
             'draftSavedAt' => $detail['draft_saved_at'] ?? null,

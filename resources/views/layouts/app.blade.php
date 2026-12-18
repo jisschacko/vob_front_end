@@ -34,6 +34,9 @@
             :show-steps="$showSteps ?? true"
             :current-note="$currentNote ?? null">
             @if (session('admin_api.token'))
+                @if (! empty($signedTot))
+                    <a class="header-link" href="{{ route('tot.signed') }}">View Signed TOT</a>
+                @endif
                 @if (count((array) session('admin_api.tots', [])) > 1)
                     <a class="header-link" href="{{ route('tots.index') }}">My Terms of Trade</a>
                 @endif
