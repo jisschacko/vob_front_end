@@ -23,7 +23,17 @@ class TotListController extends Controller
             $this->session->rememberTots((array) $response->json('data'));
         }
 
-        return view('tots', ['tots' => $this->session->tots(), 'current' => $this->session->tot()['id'] ?? null]);
+        $tots = $this->session->tots();
+
+        return view('tots', [
+            'tots' => $tots,
+            'current' => $this->session->tot()['id'] ?? null,
+            // same header and left menu as the form, without the status steps (they belong to one TOT)
+            'progress' => ['steps' => []],
+            'showSteps' => false,
+            'vendorName' => $tots[0]['vendor_name'] ?? null,
+            'subtitle' => 'My Terms of Trade',
+        ]);
     }
 
     public function select(Request $request): RedirectResponse

@@ -31,6 +31,7 @@
             :vendor-name="$vendorName ?? null"
             :subtitle="$subtitle ?? null"
             :draft-saved-at="$draftSavedAt ?? null"
+            :show-steps="$showSteps ?? true"
             :current-note="$currentNote ?? null">
             @if (session('admin_api.token'))
                 @if (count((array) session('admin_api.tots', [])) > 1)

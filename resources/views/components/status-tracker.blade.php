@@ -3,6 +3,7 @@
     'vendorName' => null,
     'subtitle' => null,        // e.g. "Terms of Trade 2026-27"
     'draftSavedAt' => null,    // API `draft_saved_at` (ISO 8601)
+    'showSteps' => true,       // false on the TOT list: header and menu only, no status steps
     'currentNote' => null,     // small text under the current step, e.g. "Action needed: see reviewer comments"
 ])
 @php
@@ -38,10 +39,10 @@
 {{-- Status: floats across the top of the page while it scrolls. --}}
 <nav class="status-bar" aria-label="Onboarding progress">
     <div class="status-row">
-        <h3 class="steps-title">Status</h3>
+        @if ($showSteps)<h3 class="steps-title">Status</h3>@endif
         <div class="status-actions">{{ $slot }}</div>
     </div>
-    <ol class="steps">
+    @if ($showSteps)<ol class="steps">
         @foreach ($steps as $i => $step)
             @php($state = in_array($step['state'] ?? '', ['done', 'current', 'pending'], true) ? $step['state'] : 'pending')
             <li class="step {{ $state }}" @if ($state === 'current') aria-current="step" @endif>
@@ -53,5 +54,5 @@
                 </span>
             </li>
         @endforeach
-    </ol>
+    </ol>@endif
 </nav>

@@ -234,6 +234,16 @@ describe('after signing in: choosing the Terms of Trade', function () {
         expect($this->get('/tots')->getContent())->toContain('Renewed by parent');
     });
 
+    it('shows the logo menu and header on the list, without the status steps', function () {
+        rvFake(rvLogin([rvRow(T::TOT_ID, '2026-27'), rvRow(SECOND_TOT, '2025-26')]));
+        rvLoginPost();
+
+        $html = $this->get('/tots')->getContent();
+
+        expect($html)->toContain('data-menu')->toContain('lulu-hypermarket-transparent.png')->toContain('Acme Foods Pvt Ltd')->toContain('class="signout"')
+            ->not->toContain('steps-title')->not->toContain('class="steps"');
+    });
+
     it('never puts a TOT id in the markup or a URL: rows are chosen by position, with a POST', function () {
         rvFake(rvLogin([rvRow(T::TOT_ID, '2026-27'), rvRow(SECOND_TOT, '2025-26')]));
         rvLoginPost();
