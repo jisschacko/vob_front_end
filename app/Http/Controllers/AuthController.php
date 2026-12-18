@@ -32,10 +32,17 @@ class AuthController extends Controller
     }
 
     /** Returning vendors: no invitation link. */
-    public function loginForm(AdminSession $session)
+    public function loginForm(Request $request, AdminSession $session)
     {
         if ($session->check()) {
             return redirect()->route('home');
+        }
+
+        // only the "Sign in" button of the withdrawal page (?next=withdraw) sends the vendor back there; a fresh visit clears it (the code step reloads this page without the query)
+        if ($request->query('next') === 'withdraw') {
+            session()->put('dpdp.after_login', true);
+        } elseif ($session->otpRequest() === null) {
+            session()->forget('dpdp.after_login');
         }
 
         return view('login', ['pending' => $session->otpRequest(), 'page' => 'login']);

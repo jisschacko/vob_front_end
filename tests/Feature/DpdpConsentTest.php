@@ -150,8 +150,21 @@ describe('accepting and declining', function () {
 });
 
 describe('withdrawing consent', function () {
+    it('does not send a vendor to the withdrawal page just because it was viewed earlier', function () {
+        $this->get('/dpdp/withdraw')->assertOk();
+        expect(session('dpdp.after_login'))->toBeNull();
+
+        $this->withSession(['dpdp.after_login' => true])->get('/login')->assertOk(); // a plain visit to the sign-in page clears a stale flag
+        expect(session('dpdp.after_login'))->toBeNull();
+    });
+
+    it('offers a way back to the Terms of Trade once signed in', function () {
+        $this->withSession(consentSession())->get('/dpdp/withdraw')->assertOk()->assertSee('Back to my Terms of Trade');
+    });
+
     it('shows the outcome first and sends a vendor who is not signed in to sign in, then back here', function () {
         $this->get('/dpdp/withdraw')->assertOk()->assertSee('You can no longer sign in.')->assertSee('Open TOTs stop.')->assertDontSee('Withdraw now');
+        $this->get('/login?next=withdraw')->assertOk();
         expect(session('dpdp.after_login'))->toBeTrue();
 
         T::fake(['POST vendor/login' => Http::response([

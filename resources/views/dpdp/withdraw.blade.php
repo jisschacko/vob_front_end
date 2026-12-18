@@ -33,9 +33,10 @@
             </form>
         @else
             <p>To continue, sign in with your e-mail address and the one-time code we send you. You will come back to this page.</p>
-            <p class="dpdp-signin"><a class="btn" href="{{ route('login') }}">Sign in</a></p>
+            <p class="dpdp-signin"><a class="btn" href="{{ route('login', ['next' => 'withdraw']) }}">Sign in</a></p>
         @endif
 
+        @if ($signedIn)<p><a href="{{ route('home') }}">Back to my Terms of Trade</a></p>@endif
         <p><a href="{{ route('dpdp.notice', ['lang' => $lang]) }}">{{ data_get($notice, 'title', 'Data protection notice') }}</a></p>
     </article>
 @endsection

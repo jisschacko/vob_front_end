@@ -72,9 +72,6 @@ class DpdpController extends Controller
     {
         $lang = $this->language($request->query('lang'));
         $signedIn = $this->session->check();
-        if (! $signedIn) {
-            session()->put('dpdp.after_login', true); // after the sign-in come straight back here
-        }
 
         return view('dpdp.withdraw', ['notice' => $this->fetchNotice($lang), 'lang' => $lang, 'signedIn' => $signedIn]);
     }
