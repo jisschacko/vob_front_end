@@ -74,7 +74,7 @@ describe('draft errors (5C: positions in the list VOB sent)', function () {
         $payload = $mapper->payload(['categories' => ['food' => 'Yes', 'fv' => 'No', 'toys' => 'Yes']], [], [], []);
 
         expect($mapper->errorsByPath(['categories.1' => ['The selected categories.1 is invalid.']], $payload['keyed']))
-            ->toBe(['categories.toys' => 'The selected categories.1 is invalid.']);
+            ->toBe(['categories.toys' => 'The selected Categories is invalid.']); // the form label replaces the database name
     });
 
     it('shows a category error beside its select after a failed save', function () {

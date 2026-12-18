@@ -73,7 +73,8 @@ class SubmitReadiness
     {
         $out = [];
         foreach ($errors as $path => $message) {
-            $out[(string) $path] = is_array($message) ? (string) ($message[0] ?? '') : (string) $message;
+            $text = is_array($message) ? (string) ($message[0] ?? '') : (string) $message;
+            $out[(string) $path] = FieldLabels::friendly((string) $path, $text);
         }
 
         return $out;

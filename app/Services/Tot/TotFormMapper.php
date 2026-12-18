@@ -153,7 +153,8 @@ class TotFormMapper
             if (isset($parts[1]) && ctype_digit($parts[1]) && isset($keyed[$parts[0]][(int) $parts[1]])) {
                 $parts[1] = $keyed[$parts[0]][(int) $parts[1]];
             }
-            $out[implode('.', $parts)] = is_array($messages) ? (string) ($messages[0] ?? '') : (string) $messages;
+            $text = is_array($messages) ? (string) ($messages[0] ?? '') : (string) $messages;
+            $out[implode('.', $parts)] = FieldLabels::friendly((string) $key, $text);
         }
 
         return $out;
