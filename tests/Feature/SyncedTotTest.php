@@ -73,3 +73,15 @@ describe('View Signed TOT', function () {
         $this->get('/tot/signed/file')->assertRedirect(route('login'));
     });
 });
+
+describe('framing', function () {
+    it('lets only the signed PDF be framed, by our own page; every other page stays unframeable', function () {
+        T::fake(['GET tots/'.T::TOT_ID.'/signed-agreement' => Http::response('%PDF-1.4', 200, ['Content-Type' => 'application/pdf'])]);
+
+        $pdf = $this->withSession(T::session())->get('/tot/signed/file');
+        expect($pdf->headers->get('X-Frame-Options'))->toBe('SAMEORIGIN')->and($pdf->headers->get('Content-Security-Policy'))->toContain("frame-ancestors 'self'");
+
+        $page = $this->withSession(T::session())->get('/tot/signed');
+        expect($page->headers->get('X-Frame-Options'))->toBe('DENY')->and($page->headers->get('Content-Security-Policy'))->toContain("frame-ancestors 'none'");
+    });
+});

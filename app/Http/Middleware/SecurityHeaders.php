@@ -19,10 +19,12 @@ class SecurityHeaders
 
         $response->headers->set('Cache-Control', 'no-store, private'); // pages carry vendor data
         $response->headers->set('X-Content-Type-Options', 'nosniff');
-        $response->headers->set('X-Frame-Options', 'DENY');
+        // Only the signed-agreement PDF may be framed, and only by our own viewer page (tot/signed); everything else can never be framed.
+        $frameable = $request->routeIs('tot.signed.file');
+        $response->headers->set('X-Frame-Options', $frameable ? 'SAMEORIGIN' : 'DENY');
         $response->headers->set('Referrer-Policy', 'no-referrer');
         $response->headers->set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
-        $response->headers->set('Content-Security-Policy', "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; form-action 'self'; base-uri 'self'");
+        $response->headers->set('Content-Security-Policy', "default-src 'self'; img-src 'self' data:; frame-ancestors ".($frameable ? "'self'" : "'none'")."; form-action 'self'; base-uri 'self'");
         if ($request->isSecure()) {
             $response->headers->set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
         }
