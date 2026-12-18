@@ -217,6 +217,23 @@ describe('after signing in: choosing the Terms of Trade', function () {
             ->and($html)->toMatch('/<button type="submit" class="row-open">Open<\/button>/')->toMatch('/<button type="submit" class="row-open">View<\/button>/');
     });
 
+    it('lists a TOT renewed by its parent as a finished, read-only TOT with its TOT NO', function () {
+        $child = rvRow(SECOND_TOT, '2026-27', 'renew', 'renewed_by_parent', 'Renewed by Parent', false) + ['agreement_no' => '2026120007'];
+        rvFake(rvLogin([rvRow(T::TOT_ID, '2025-26', 'new', 'approved', 'TOT Approved', false) + ['agreement_no' => '2026110001'], $child]));
+        rvLoginPost();
+
+        $html = $this->get('/tots')->getContent();
+
+        expect($html)->toContain('2026110001')->toContain('2026120007')->toContain('Renewed by Parent')->toContain('Read only');
+    });
+
+    it('humanises a status the Admin sent without a label', function () {
+        rvFake(rvLogin([['id' => T::TOT_ID, 'financial_year' => '2026-27', 'type' => 'renew', 'status' => 'renewed_by_parent', 'editable' => false], rvRow(SECOND_TOT, '2025-26')]));
+        rvLoginPost();
+
+        expect($this->get('/tots')->getContent())->toContain('Renewed by parent');
+    });
+
     it('never puts a TOT id in the markup or a URL: rows are chosen by position, with a POST', function () {
         rvFake(rvLogin([rvRow(T::TOT_ID, '2026-27'), rvRow(SECOND_TOT, '2025-26')]));
         rvLoginPost();

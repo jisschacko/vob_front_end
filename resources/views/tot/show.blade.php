@@ -20,7 +20,7 @@
     </div>
 
     @if ($page->totNo() !== '')<p class="tot-no"><strong>TOT NO:</strong> {{ $page->totNo() }}</p>@endif
-    <p class="muted"><strong>Status:</strong> {{ $tot['status_label'] ?? $tot['status'] ?? '' }}</p>
+    <p class="muted"><strong>Status:</strong> {{ $tot['status_label'] ?? ucfirst(str_replace('_', ' ', (string) ($tot['status'] ?? ''))) }}</p>
 
     @if (! $page->editable())
         <div class="status-card" role="status">

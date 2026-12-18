@@ -363,6 +363,15 @@ describe('autosave', function () {
             ->assertStatus(422)->assertJson(['saved' => false, 'errors' => ['vendor_details.pin' => 'Bad PIN']]);
     });
 
+    it('passes the Parent Code error back so it shows under the field', function () {
+        $msg = 'Parent code is invalid. Enter the vendor code of the parent business.';
+        T::fake(['PUT tots/'.T::TOT_ID.'/draft' => Http::response(['errors' => ['vendor_details.parent_code' => [$msg]]], 422)]);
+        $this->withSession(T::session())->get('/home');
+
+        $this->postJson('/tot/autosave', ['form' => ['vendor_details' => ['parent_code' => 'NOPE']]])
+            ->assertStatus(422)->assertJson(['saved' => false, 'errors' => ['vendor_details.parent_code' => $msg]]);
+    });
+
     it('answers 401 JSON (not a redirect) when the Admin session has ended', function () {
         T::fake(['PUT tots/'.T::TOT_ID.'/draft' => Http::response(['error' => 'unauthenticated'], 401)]);
 

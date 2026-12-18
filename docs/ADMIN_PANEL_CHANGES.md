@@ -740,6 +740,16 @@ After the Admin is done VOB can also show the vendor a hint ("Contact your Lulu 
 
 ---
 
+## 22. TOT NO missing in the vendor's TOT list (`agreement_no` not in the summary rows) - Status: TO DO in the Admin repo (no migration)
+
+**Problem:** when a vendor has several TOTs (for example 2025-26 and 2026-27), VOB lists them on `/tots`, but the summary rows (`tots[]` in `POST /vendor/login` and `data[]` in `GET /tots`) hold only `id, tot_number, financial_year, type, vendor_name, status, status_label, editable, submitted_at`. The TOT NO (`vendor_details.agreement_no`, e.g. `2026113001`) is only in the full `GET /tots/{id}`, so the TOT NO column is empty. VOB must not open every TOT to read it (opening a "TOT Initiated" TOT moves it to "Pending with vendor").
+
+**Prompt for the Admin Panel repo:**
+
+> Add `agreement_no` (the TOT NO, `tot_vendor_details.agreement_no`; null if not generated yet) to the TOT summary object returned in `POST /vendor/login` (`tot` and `tots[]`), `POST /vendor/links/resolve` and `GET /tots` (`data[]`). Also keep returning it in `status = renewed_by_parent` rows. Update API_CONTRACT.md where the summary is shown (the `tot` / `tots` examples) and add one test per endpoint.
+
+**VOB side (done):** the list shows `agreement_no` from the row (or "-" while it is missing), a status without `status_label` is shown readable (`renewed_by_parent` -> "Renewed by parent"), and the Parent Code error is shown under the field.
+
 ## 5. Demo run-book (both apps on one machine)
 
 **Admin Panel `.env`** (names as above; values are yours): `APP_URL=http://127.0.0.1:8000`, `VOB_URL=http://127.0.0.1:8001`, `VOB_ALLOWED_IPS=127.0.0.1`,
@@ -799,3 +809,20 @@ Append a new numbered section above this one with: why VOB needs it, the Admin-s
 - Tests: `tests/Feature/TotRenewalTest.php` and two new tests in `SapSyncTest.php`.
 
 **Decisions to confirm:** (1) a vendor without a SAP vendor code (approved but never synced) cannot be renewed from the dropdown; (2) the e-mail change moves the vendor's login; (3) the four vendor documents are copied, say so if the vendor must always re-upload; (4) the "current financial year" check uses the financial year selected on the form; (5) the SAP change service answer is read like the creation one (type S, `messageV1` = the business partner number): confirm with the SAP team that it is the same shape on their side.
+
+---
+
+## 21. Parent / child TOTs: Parent Code check, automatic renewal of child TOTs, vendor code on the TOT - Status: DONE in the Admin repo (no migration)
+
+**What was built:**
+- **Vendor code on the TOT:** after a successful SAP sync the code is also saved to `tot_vendor_details.vendor_code` (a renewal: the vendor's existing code).
+- **Parent Code check** (`TotFormService::parentCodeIsValid`): `vendor_details.parent_code` must be the `vendors.sap_vendor_code` of another vendor. Checked on every save/draft and on Submit; message `Parent code is invalid. Enter the vendor code of the parent business.` (422 on `vendor_details.parent_code`).
+- **Automatic renewal of children** (`TotParentRenewal`, called at the end of a successful Sync to SAP, first-time or renewal): every vendor with a TOT whose `parent_code` is this vendor's code gets a clone of its latest approved TOT of an earlier year, for the **same financial year as the parent's TOT**, unless it already has a TOT in that year. New status **Renewed by Parent** (`renewed_by_parent`): counts as approved (final), no e-sign, no SAP sync, no "Start e-sign". Every TOT table is copied under the new `tot_id` (own TOT NO), **the bank details and all documents too**, the reviewers and categories, and a new PDF is generated with the diagonal watermark `Renewed – In Continuation of Parent TOT` on every page. A child that is itself a parent is renewed in turn. The timeline of both TOTs says what happened.
+- **Dates:** every date of the copy (agreement period, bank guarantee and security cheque dates ...) is moved by the number of years between the two financial years (a 29 Feb becomes 28 Feb when needed); last year's TOT is untouched.
+- **E-mail:** the child vendor gets "Terms of Trade <FY>: renewed in continuation of your parent TOT" (TOT NO, financial year, no action needed), copy to the TOT owner (`TotRenewedByParent`). A mail that fails is logged and never undoes the renewal.
+- **Initiate TOT - Renew:** a vendor whose TOT of that financial year is "Renewed by Parent" is refused ("... already renewed in continuation of its parent TOT (TOT No. ...). It cannot be renewed again.").
+- **Top down only:** the renewal of a child (its own, or by its parent) never creates or changes anything on its parent; only the vendor's own children follow it.
+- A failure while renewing a child never undoes the parent's sync: it is logged and noted on the parent's timeline.
+- Tests: `tests/Feature/TotParentRenewalTest.php`, one test in `SapSyncTest.php`; the API tests now create the parent vendor their sample Parent Code points to (`makeParentVendor`).
+
+**Decisions to confirm:** (1) a TOT synced to SAP before this change keeps an empty `tot_vendor_details.vendor_code` (not backfilled: the application is not live yet); (2) VOB: show the Parent Code error and the new status (API_CONTRACT.md, "Parent Code and child TOTs").

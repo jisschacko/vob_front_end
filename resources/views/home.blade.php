@@ -9,7 +9,7 @@
             <p>No Terms of Trade yet. Please contact your Lulu buyer.</p>
         @else
             <h1>Terms of Trade {{ $tot['financial_year'] ?? '' }}</h1>
-            <p><strong>Status:</strong> {{ $tot['status_label'] ?? $tot['status'] ?? '' }}</p>
+            <p><strong>Status:</strong> {{ $tot['status_label'] ?? ucfirst(str_replace('_', ' ', (string) ($tot['status'] ?? ''))) }}</p>
 
             @if (! empty($reviewerComments))
                 <h2>Reviewer comments</h2>
