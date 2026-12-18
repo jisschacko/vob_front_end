@@ -1,4 +1,4 @@
-.signed { max-width:1000px; margin:0 auto; }
+.signed { max-width:none; width:100%; margin:0 auto; }
 .signed-logo { text-align:center; margin:0 0 10px; }
 .signed-logo img { height:64px; width:auto; }
 .signed h1 { margin:6px 0 4px; font-size:20px; text-align:center; }
