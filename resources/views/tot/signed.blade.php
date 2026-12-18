@@ -9,10 +9,10 @@
 
 @section('content')
     <div class="signed" data-signed-viewer>
-        <div class="signed-bar">
-            <h1>Signed Terms of Trade</h1>
-            <a class="header-link" href="{{ route('home') }}">Back to my Terms of Trade</a>
-        </div>
+        <header class="signed-logo">
+            <a href="{{ route('home') }}" aria-label="Back to my Terms of Trade"><img src="{{ asset('images/lulu-logo.png') }}" alt="LuLu – Where the world comes to shop"></a>
+        </header>
+        <h1>Signed Terms of Trade</h1>
         <p class="muted">For reading only. Downloading, printing and copying are not allowed.</p>
         <div class="signed-stage">
             <iframe class="signed-frame" title="Signed Terms of Trade" src="{{ route('tot.signed.file') }}#toolbar=0&amp;navpanes=0&amp;scrollbar=1&amp;view=FitH" referrerpolicy="no-referrer"></iframe>
@@ -22,5 +22,6 @@
             </div>
             <div class="signed-hidden" hidden>Hidden while the window is not in focus.</div>
         </div>
+        <p class="signed-back"><a class="signed-btn" href="{{ route('home') }}">View TOT</a></p>
     </div>
 @endsection
