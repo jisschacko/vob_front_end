@@ -177,6 +177,7 @@ class AdminSession
             'token' => $token,
             'vendor_name' => $resolved['vendor_name'] ?? null,
             'email_hint' => $resolved['email_hint'] ?? null,
+            'agreement_no' => $resolved['agreement_no'] ?? null,
             'financial_year' => $resolved['financial_year'] ?? null,
             'type' => $resolved['type'] ?? null,
             'first_time_login' => (bool) ($resolved['first_time_login'] ?? false),

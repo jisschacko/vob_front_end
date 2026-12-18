@@ -68,7 +68,7 @@ $header = rtrim(strtr(base64_encode(json_encode(['kid'=>$kid,'ek'=>base64_encode
 ### Before login (signature only)
 
 **`POST /links/resolve`**  body `{ "token": "<the value after /onboard/ in the invitation link>" }`
-200 `{ "valid": true, "financial_year": "2026-27", "type": "new|renew", "vendor_name": "...", "email_hint": "s***@a***.com", "first_time_login": true }`
+200 `{ "valid": true, "agreement_no": "2026113001", "financial_year": "2026-27", "type": "new|renew", "vendor_name": "...", "email_hint": "s***@a***.com", "first_time_login": true }`
 `first_time_login` = true until the vendor's first successful sign-in, false afterwards (use it for the wording: "Enter your e-mail, we will send you a code").
 422 `{ "valid": false, "error": "link_invalid" }` - tampered, expired, or replaced by a newer invitation. Show "Ask your Lulu contact to resend the invitation".
 
@@ -85,10 +85,10 @@ Vendors sign in in two steps: **ask for a code**, then **sign in with the code**
 ```json
 { "access_token": "...64 chars...", "token_type": "Bearer", "expires_in": 1800,
   "user": { "id": "<public id>", "name": "...", "email": "..." },
-  "tot": { "id": "...", "tot_number": 12, "financial_year": "2026-27", "type": "new", "vendor_name": "...", "status": "pending_vendor", "status_label": "Pending with vendor", "editable": true, "submitted_at": null },
-  "tots": [ { "id": "...", "tot_number": 12, "financial_year": "2026-27", "type": "new", "vendor_name": "...", "status": "pending_vendor", "status_label": "Pending with vendor", "editable": true, "submitted_at": null } ] }
+  "tot": { "id": "...", "tot_number": 12, "agreement_no": "2026113001", "financial_year": "2026-27", "type": "new", "vendor_name": "...", "status": "pending_vendor", "status_label": "Pending with vendor", "editable": true, "submitted_at": null },
+  "tots": [ { "id": "...", "tot_number": 12, "agreement_no": "2026113001", "financial_year": "2026-27", "type": "new", "vendor_name": "...", "status": "pending_vendor", "status_label": "Pending with vendor", "editable": true, "submitted_at": null } ] }
 ```
-`user.must_change_password` no longer exists. `tot` is the TOT behind `link_token` (null when no link). A valid link on a TOT in "TOT Initiated" moves it to **Pending with vendor**. `tots` is always returned: every TOT of the vendor, newest first, same rows as `GET /tots` (see "Returning vendors" below). A code can be used **once**.
+`user.must_change_password` no longer exists. `tot` is the TOT behind `link_token` (null when no link). A valid link on a TOT in "TOT Initiated" moves it to **Pending with vendor**. `tots` is always returned: every TOT of the vendor, newest first, same rows as `GET /tots`. **`agreement_no` is the TOT NO** (`vendor_details.agreement_no`; null until generated): show it in the list, there is no need to open the TOT to read it (see "Returning vendors" below). A code can be used **once**.
 401 `invalid_credentials` - one identical answer for a wrong, expired, already used or missing code and for unknown / inactive / staff accounts; never say which part was wrong. A single code is cancelled after **5 wrong tries** (ask for a new one). 429 `too_many_attempts` after 5 failures per e-mail in 15 minutes (one counter per vendor e-mail, the VOB IP is not part of the key; an Admin can clear it at once from User Administration > Vendors or the TOT page, which also cancels the active code). 422 `link_invalid` (code right, link wrong / for another vendor; no token issued and the code is **not** used up). 404 bad envelope.
 
 ### Returning vendors: a login page without the invitation link
@@ -360,9 +360,14 @@ VOB sends cleaned text, but the Admin does not rely on it: every string in every
 - **`reviewer_comments`** holds what reviewers wrote when they **rejected** the TOT (Buyer, KAM, Legal, Finance, Audit, Director - to the vendor or back to the buyer), newest first (max 20), each `{status, action, stage, comments, by, at, sections, section_note}`: `action` is always `reject`, `stage` the stage the reviewer rejected at (e.g. "Pending with KAM"), `status` where the TOT went next. Approval comments are **not** listed, and neither is system history ("TOT initiated", first login, vendor submission, edits, resends, resets). It is empty for a TOT nobody rejected. `tot.submitted_at` stays set after a return, so the vendor front end can offer **Resubmit**.
 - **Unexpected failures**: with `APP_DEBUG=false` a 500 answers `{"error":"server_error","message":"..."}` with no SQL, file path or stack trace (details go to the Admin log). 401, 404 and 422 answers are unchanged.
 
-## 5D. The agreement PDF (Admin Panel only)
+## 5D. The agreement PDF (Admin Panel; the signed copy is viewable by the vendor)
 
-When the Director approves a TOT the Admin Panel generates the Business Development Agreement / Terms of Trade PDF (logo, title "Business Development Agreement Terms of Trade (TOT)", sub heading "Central Buying Division: Lulu India", page numbers on top, "Company" bottom left and "Vendor" bottom right on every page, the form data, the 14 clauses, the e-sign anchors L01, L02, L03, V01 and the annexures). It is stored privately (`tot_pdf` document) and shown only to Admin Panel users through the **View PDF** button on the TOT page; it is streamed inline, has no download route, and is **never** part of the vendor API (`documents`, `document_requirements` and the delete endpoint ignore it). Browsers keep their own PDF toolbar, so "not downloadable" means: no link, no download route, no public URL, toolbar hidden where the browser allows it.
+When the Director approves a TOT the Admin Panel generates the Business Development Agreement / Terms of Trade PDF (logo, title "Business Development Agreement Terms of Trade (TOT)", sub heading "Central Buying Division: Lulu India", page numbers on top, "Company" bottom left and "Vendor" bottom right on every page, the form data, the 14 clauses, the e-sign anchors L01, L02, L03, V01 and the annexures). It is stored privately (`tot_pdf` document) and shown only to Admin Panel users through the **View PDF** button on the TOT page; it is streamed inline, has no download route, and is **never** part of the vendor API's document list (`documents`, `document_requirements` and the delete endpoint ignore it). The one exception is the **signed** agreement, which the vendor may *read* (never download) through `GET /tots/{id}/signed-agreement` (below, after the e-sign is complete). Browsers keep their own PDF toolbar, so "not downloadable" means: no link, no download route, no public URL, toolbar hidden where the browser allows it.
+
+**`GET /tots/{id}/signed-agreement`** (bearer + signature like the other TOT calls)
+- Only for the vendor's own TOT whose status is `esign_completed`, `synced_to_sap` or `synced_to_vistex`: 200 streams the **signed** PDF (the final file from eMudhra) with `Content-Type: application/pdf`, `Content-Disposition: inline` (no filename), `Cache-Control: no-store, private`, `X-Content-Type-Options: nosniff`.
+- Before that, when no signed file exists, or for another vendor's TOT: **404** (`{ "error": "not_found" }` for the first two). No download route, no signed URL, nothing in `documents[]`. 30 requests per minute per vendor (429 after that). Each view is noted on the TOT timeline ("Vendor viewed the signed agreement").
+- For `synced_to_sap` / `synced_to_vistex`, `GET /tots/{id}` returns `form.vendor_details.vendor_code` (the SAP vendor code, read only) and the `esign` object (`status: completed`, `completed_at`); VOB uses them for the "TOT Agreement Completed / Your Partner Code" status bar.
 
 ## 6. Statuses (`status` value -> label)
 

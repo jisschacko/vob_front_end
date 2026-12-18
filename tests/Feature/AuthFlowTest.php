@@ -92,10 +92,10 @@ describe('invitation link', function () {
     });
 
     it('shows the existing-vendor wording when it is not a first login', function () {
-        Http::fake(['admin.test/*' => Http::response(resolved(['first_time_login' => false, 'type' => 'renew']))]);
+        Http::fake(['admin.test/*' => Http::response(resolved(['first_time_login' => false, 'type' => 'renew', 'agreement_no' => '2026113001']))]);
 
         $this->get('/onboard/'.LINK);
-        $this->get('/sign-in')->assertSee('Enter your email and we will send you a one-time code')->assertSee('(renewal)')->assertDontSee('Welcome.')->assertDontSee('temporary password');
+        $this->get('/sign-in')->assertSee('Enter your email and we will send you a one-time code')->assertSee('(renewal)')->assertSee('TOT NO 2026113001')->assertDontSee('Welcome.')->assertDontSee('temporary password');
     });
 
     it('shows "ask your Lulu contact" for an invalid link', function () {
