@@ -68,7 +68,7 @@ $header = rtrim(strtr(base64_encode(json_encode(['kid'=>$kid,'ek'=>base64_encode
 ### Before login (signature only)
 
 **`POST /links/resolve`**  body `{ "token": "<the value after /onboard/ in the invitation link>" }`
-200 `{ "valid": true, "agreement_no": "2026113001", "financial_year": "2026-27", "type": "new|renew", "vendor_name": "...", "email_hint": "s***@a***.com", "first_time_login": true }`
+200 `{ "valid": true, "agreement_no": "2026113001", "financial_year": "2026-27", "region": null, "type": "new|renew", "vendor_name": "...", "email_hint": "s***@a***.com", "first_time_login": true }`
 `first_time_login` = true until the vendor's first successful sign-in, false afterwards (use it for the wording: "Enter your e-mail, we will send you a code").
 422 `{ "valid": false, "error": "link_invalid" }` - tampered, expired, or replaced by a newer invitation. Show "Ask your Lulu contact to resend the invitation".
 
@@ -85,10 +85,10 @@ Vendors sign in in two steps: **ask for a code**, then **sign in with the code**
 ```json
 { "access_token": "...64 chars...", "token_type": "Bearer", "expires_in": 1800,
   "user": { "id": "<public id>", "name": "...", "email": "..." },
-  "tot": { "id": "...", "tot_number": 12, "agreement_no": "2026113001", "financial_year": "2026-27", "type": "new", "vendor_name": "...", "status": "pending_vendor", "status_label": "Pending with vendor", "editable": true, "submitted_at": null },
-  "tots": [ { "id": "...", "tot_number": 12, "agreement_no": "2026113001", "financial_year": "2026-27", "type": "new", "vendor_name": "...", "status": "pending_vendor", "status_label": "Pending with vendor", "editable": true, "submitted_at": null } ] }
+  "tot": { "id": "...", "tot_number": 12, "agreement_no": "2026113001", "financial_year": "2026-27", "region": null, "type": "new", "vendor_name": "...", "status": "pending_vendor", "status_label": "Pending with vendor", "editable": true, "submitted_at": null },
+  "tots": [ { "id": "...", "tot_number": 12, "agreement_no": "2026113001", "financial_year": "2026-27", "region": null, "type": "new", "vendor_name": "...", "status": "pending_vendor", "status_label": "Pending with vendor", "editable": true, "submitted_at": null } ] }
 ```
-`user.must_change_password` no longer exists. `tot` is the TOT behind `link_token` (null when no link). A valid link on a TOT in "TOT Initiated" moves it to **Pending with vendor**. `tots` is always returned: every TOT of the vendor, newest first, same rows as `GET /tots`. **`agreement_no` is the TOT NO** (`vendor_details.agreement_no`; null until generated): show it in the list, there is no need to open the TOT to read it (see "Returning vendors" below). A code can be used **once**.
+`user.must_change_password` no longer exists. `tot` is the TOT behind `link_token` (null when no link). A valid link on a TOT in "TOT Initiated" moves it to **Pending with vendor**. `tots` is always returned: every TOT of the vendor, newest first, same rows as `GET /tots`. **`region`** is the region name the TOT was started for (null when none): a vendor can have several TOTs in one financial year, one per region, so show it next to the financial year. A TOT with a region arrives with `vendor_details.scope_type = "Regional"` and `scope_state` = that region's code prefilled (the vendor may change them). **`agreement_no` is the TOT NO** (`vendor_details.agreement_no`; null until generated): show it in the list, there is no need to open the TOT to read it (see "Returning vendors" below). A code can be used **once**.
 401 `invalid_credentials` - one identical answer for a wrong, expired, already used or missing code and for unknown / inactive / staff accounts; never say which part was wrong. A single code is cancelled after **5 wrong tries** (ask for a new one). 429 `too_many_attempts` after 5 failures per e-mail in 15 minutes (one counter per vendor e-mail, the VOB IP is not part of the key; an Admin can clear it at once from User Administration > Vendors or the TOT page, which also cancels the active code). 422 `link_invalid` (code right, link wrong / for another vendor; no token issued and the code is **not** used up). 404 bad envelope.
 
 ### Returning vendors: a login page without the invitation link

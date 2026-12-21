@@ -20,7 +20,7 @@
                     @foreach ($tots as $i => $row)
                         <tr @if (($row['id'] ?? null) === $current) class="current-row" @endif>
                             <td>{{ $row['agreement_no'] ?? $row['vendor_details']['agreement_no'] ?? '-' }}</td>
-                            <td>{{ $row['financial_year'] ?? '' }}</td>
+                            <td>{{ $row['financial_year'] ?? '' }}@if (! empty($row['region'])) <span class="tot-region">&middot; {{ $row['region'] }}</span>@endif</td>
                             <td>{{ ($row['type'] ?? '') === 'renew' ? 'Renewal' : 'New' }}</td>
                             <td>{{ $row['status_label'] ?? ucfirst(str_replace('_', ' ', (string) ($row['status'] ?? ''))) }}</td>
                             <td>{{ ! empty($row['editable']) ? 'Yes' : 'Read only' }}</td>

@@ -85,3 +85,22 @@ describe('framing', function () {
         expect($page->headers->get('X-Frame-Options'))->toBe('DENY')->and($page->headers->get('Content-Security-Policy'))->toContain("frame-ancestors 'none'");
     });
 });
+
+describe('TOTs started for a region (API_CONTRACT.md: "region")', function () {
+    it('shows the region next to the financial year in the TOT list and in the form header', function () {
+        $rows = [
+            ['id' => T::TOT_ID, 'tot_number' => 5, 'financial_year' => '2026-27', 'region' => 'Kerala', 'type' => 'new', 'vendor_name' => 'Acme Foods Pvt Ltd', 'status' => 'pending_vendor', 'status_label' => 'Pending with vendor', 'editable' => true],
+            ['id' => 'SECONDTOT0000002', 'tot_number' => 6, 'financial_year' => '2026-27', 'region' => 'Karnataka', 'type' => 'new', 'vendor_name' => 'Acme Foods Pvt Ltd', 'status' => 'pending_vendor', 'status_label' => 'Pending with vendor', 'editable' => true],
+        ];
+        T::fake(['GET tots' => Http::response(['data' => $rows])]);
+        $session = T::session();
+        $session['admin_api.tots'] = $rows;
+        $session['admin_api.tot'] = $rows[0];
+
+        $list = $this->withSession($session)->get('/tots')->getContent();
+        expect($list)->toContain('Kerala')->toContain('Karnataka');
+
+        $form = $this->get('/home')->getContent();
+        expect($form)->toContain('Terms of Trade 2026-27 - Kerala');
+    });
+});

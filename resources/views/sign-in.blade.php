@@ -9,7 +9,7 @@
     </div>
 
     <div class="auth-msg auth-msg-info">
-        Terms of Trade {{ $link['financial_year'] }}{{ ($link['type'] ?? null) === 'renew' ? ' (renewal)' : '' }}@if (! empty($link['agreement_no'])) &middot; TOT NO {{ $link['agreement_no'] }}@endif<br>
+        Terms of Trade {{ $link['financial_year'] }}@if (! empty($link['region'])) &middot; {{ $link['region'] }}@endif{{ ($link['type'] ?? null) === 'renew' ? ' (renewal)' : '' }}@if (! empty($link['agreement_no'])) &middot; TOT NO {{ $link['agreement_no'] }}@endif<br>
         <strong>{{ $link['vendor_name'] }}</strong>
         @if ($link['email_hint'])
             <br>Invitation sent to {{ $link['email_hint'] }}
