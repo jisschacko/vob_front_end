@@ -29,3 +29,16 @@ describe('validation messages use the form label, not the database field name', 
             ->toBe(['business_terms.grievance_email' => 'The Email Address field must be a valid email address.']);
     });
 });
+
+describe('the submit list always names the field', function () {
+    it('puts the label in front of a generic message', function () {
+        expect(FieldLabels::named('vendor_details.gst_type', 'This field is required.'))->toBe('GST Type: This field is required.')
+            ->and(app(SubmitReadiness::class)->fromAdmin(['vendor_details.gst_type' => ['This field is required.']]))
+            ->toBe(['vendor_details.gst_type' => 'GST Type: This field is required.']);
+    });
+
+    it('does not repeat a label the message already has', function () {
+        expect(FieldLabels::named('vendor_details.gst_type', 'GST Type is required.'))->toBe('GST Type is required.')
+            ->and(FieldLabels::named('documents.pan_certificate', 'PAN Certificate must be uploaded.'))->toBe('PAN Certificate must be uploaded.');
+    });
+});

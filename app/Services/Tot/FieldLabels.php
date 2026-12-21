@@ -22,6 +22,23 @@ class FieldLabels
         return $labels[$path] ?? $labels[$plain] ?? Str::headline(Str::afterLast($plain, '.'));
     }
 
+    /**
+     * For the list shown after a failed Submit: the message always names the field. A generic message ("This field is required.") gets the
+     * label in front ("GST Type: This field is required."); a message that already names it is only translated to the label.
+     */
+    public static function named(string $path, string $message): string
+    {
+        $message = self::friendly($path, $message);
+        $plain = (string) preg_replace('/\.\d+(?=\.|$)/', '', $path);
+        $label = self::all()[$path] ?? self::all()[$plain] ?? null;
+
+        if ($label === null || $message === '' || stripos($message, $label) !== false) {
+            return $message;
+        }
+
+        return $label.': '.$message;
+    }
+
     /** Replaces the database-style field name inside an Admin message by the label. */
     public static function friendly(string $path, string $message): string
     {
