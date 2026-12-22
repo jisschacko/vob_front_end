@@ -199,7 +199,23 @@ class TotPage
             return $old;
         }
 
+        if ($this->prefilled($path)) {
+            return self::PREFILL;
+        }
+
         return $this->isMasked($path) ? null : $this->raw($path);
+    }
+
+    /** Suggested wording for a new TOT; the vendor can change or clear it. */
+    public const PREFILL = 'As per agreed terms';
+
+    private const PREFILLED_FIELDS = ['trade_terms.receipt_terms', 'business_terms.pilferage_terms'];
+
+    /** New TOT, nothing saved yet (a saved draft keeps whatever the vendor left, even an empty box) and the field is still empty. */
+    private function prefilled(string $path): bool
+    {
+        return in_array($path, self::PREFILLED_FIELDS, true)
+            && $this->editable() && ! $this->isRenewal() && empty($this->detail['draft_saved_at']) && blank($this->raw($path));
     }
 
     /** Demo mode: this field is not validated and shows a green "Verified" once it has a value. */

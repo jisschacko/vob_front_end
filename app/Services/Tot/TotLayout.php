@@ -295,7 +295,7 @@ final class TotLayout
             ['id' => 'signatories_bda', 'title' => 'Signatories - Business Development Agreement', 'blocks' => [
                 ['heading', 'Lulu Signatory'],
                 ['grid', 2, self::signatory('bda_lulu', 'Lulu')],
-                ['heading', 'Vendor Signatory'],
+                ['heading', 'Vendor Signatory', 'divider'], // thin green line above it, between the two signatories
                 ['grid', 2, self::signatory('bda_vendor', 'Vendor')],
             ]],
 

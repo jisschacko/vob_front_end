@@ -18,6 +18,7 @@
 .tot .field-wrap.span-all { grid-column:1 / -1; }
 .tot label.flabel, .tot .flabel { font-weight:600; font-size:13.5px; margin:0; }
 .tot .block-heading { margin:18px 0 8px; }
+.tot .block-divider { border-top:1px solid #0E7A3B; padding-top:16px; margin-top:22px; }
 .tot .req { color:var(--required); margin-left:2px; }
 .tot .tag-readonly { color:#9aa0ab; font-weight:400; font-size:12px; margin-left:6px; }
 .tot input.f, .tot select.f, .tot textarea.f { width:100%; min-width:0; padding:9px 12px; border:1px solid var(--input-border); border-radius:8px; font:inherit; font-size:13.5px; background:#fff; color:#20222a; outline:none; }

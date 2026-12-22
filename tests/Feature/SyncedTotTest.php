@@ -104,3 +104,31 @@ describe('TOTs started for a region (API_CONTRACT.md: "region")', function () {
         expect($form)->toContain('Terms of Trade 2026-27 - Kerala');
     });
 });
+
+describe('suggested wording on a new TOT', function () {
+    function newTotPage(array $over = []): string
+    {
+        T::fake([], T::detail($over + ['draft_saved_at' => null]));
+
+        return test()->withSession(T::session())->get('/home')->getContent();
+    }
+
+    it('prefills Lulu Receipt Terms and Pilferage with "As per agreed terms"', function () {
+        $html = newTotPage();
+
+        expect($html)->toMatch('/name="form\[trade_terms\]\[receipt_terms\]"[^>]*>As per agreed terms</')
+            ->toMatch('/name="form\[business_terms\]\[pilferage_terms\]"[^>]*>As per agreed terms</');
+    });
+
+    it('leaves a saved value, a saved draft and a renewal alone', function () {
+        expect(newTotPage(['form' => ['trade_terms' => ['receipt_terms' => 'Within 3 days']]]))->toContain('>Within 3 days<')->not->toMatch('/receipt_terms\]"[^>]*>As per agreed terms</');
+        expect(newTotPage(['draft_saved_at' => '2026-10-20T05:12:00+00:00']))->not->toMatch('/pilferage_terms\]"[^>]*>As per agreed terms</');
+        expect(newTotPage(['tot' => ['type' => 'renew']]))->not->toMatch('/pilferage_terms\]"[^>]*>As per agreed terms</');
+    });
+});
+
+it('draws a thin green line above Vendor Signatory only', function () {
+    $html = newTotPage();
+
+    expect($html)->toMatch('/block-heading\s+block-divider\s*">Vendor Signatory/')->not->toMatch('/block-divider\s*">Lulu Signatory/');
+});

@@ -28,7 +28,7 @@
     <div class="card-note">{{ $b[1] }}</div>
 
 @elseif ($kind === 'heading')
-    <p class="flabel block-heading">{{ $b[1] }}</p>
+    <p class="flabel block-heading @if (($b[2] ?? null) === 'divider') block-divider @endif">{{ $b[1] }}</p>
 
 @elseif ($kind === 'view')
     @include($b[1])
