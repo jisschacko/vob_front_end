@@ -740,7 +740,7 @@ After the Admin is done VOB can also show the vendor a hint ("Contact your Lulu 
 
 ---
 
-## 22. TOT NO missing in the vendor's TOT list (`agreement_no` not in the summary rows) - Status: TO DO in the Admin repo (no migration)
+## 22. TOT NO missing in the vendor's TOT list (`agreement_no` not in the summary rows) - Status: DONE in the Admin repo (no migration)
 
 **Problem:** when a vendor has several TOTs (for example 2025-26 and 2026-27), VOB lists them on `/tots`, but the summary rows (`tots[]` in `POST /vendor/login` and `data[]` in `GET /tots`) hold only `id, tot_number, financial_year, type, vendor_name, status, status_label, editable, submitted_at`. The TOT NO (`vendor_details.agreement_no`, e.g. `2026113001`) is only in the full `GET /tots/{id}`, so the TOT NO column is empty. VOB must not open every TOT to read it (opening a "TOT Initiated" TOT moves it to "Pending with vendor").
 
@@ -748,9 +748,11 @@ After the Admin is done VOB can also show the vendor a hint ("Contact your Lulu 
 
 > Add `agreement_no` (the TOT NO, `tot_vendor_details.agreement_no`; null if not generated yet) to the TOT summary object returned in `POST /vendor/login` (`tot` and `tots[]`), `POST /vendor/links/resolve` and `GET /tots` (`data[]`). Also keep returning it in `status = renewed_by_parent` rows. Update API_CONTRACT.md where the summary is shown (the `tot` / `tots` examples) and add one test per endpoint.
 
+**Admin side (done):** `TotApiController::summary()` (used by `POST /vendor/login` `tot` and `tots[]`, `GET /tots` `data[]` and the submit answer) and `POST /links/resolve` return `agreement_no` (null while not generated), also for `renewed_by_parent` rows. API_CONTRACT.md updated; tests in `ApiTotTest`, `ApiVendorAuthTest`.
+
 **VOB side (done):** the list shows `agreement_no` from the row (or "-" while it is missing), a status without `status_label` is shown readable (`renewed_by_parent` -> "Renewed by parent"), and the Parent Code error is shown under the field.
 
-## 23. Signed agreement for the vendor: view only (`GET /tots/{id}/signed-agreement`) and the data for the "synced to SAP" status bar - Status: TO DO in the Admin repo (no migration)
+## 23. Signed agreement for the vendor: view only (`GET /tots/{id}/signed-agreement`) and the data for the "synced to SAP" status bar - Status: DONE in the Admin repo (no migration)
 
 **Why:** after all four signers have signed (`esign_completed`) and later when the TOT is synced to SAP, the vendor must be able to read the signed agreement in VOB ("View Signed TOT" button in the header), without a way to download it. API_CONTRACT.md 5D says the PDF is "never part of the vendor API"; this item adds one read-only stream for the owner of the TOT. VOB also needs two values it may not get today.
 
@@ -760,9 +762,39 @@ After the Admin is done VOB can also show the vendor a hint ("Contact your Lulu 
 > 2. **`GET /tots/{id}` for `synced_to_sap` and `synced_to_vistex`:** return `form.vendor_details.vendor_code` (= `tot_vendor_details.vendor_code`, the SAP vendor code, read only) and keep returning the top-level `esign` object (`status: "completed"`, `completed_at`) for these statuses too (today it is `null` unless the TOT is `approved` or `esign_initiated`). `progress` may stay as it is: VOB replaces the stages itself once the status is `synced_to_sap` and the vendor code is present.
 > 3. Update API_CONTRACT.md (new endpoint, `esign` / `vendor_code` notes, and the sentence in 5D that says the PDF is never part of the vendor API) and add tests: owner gets the PDF with those headers; another vendor 404; not signed yet 404; no `Content-Disposition` filename.
 
+**Admin side (done):** (1) `GET /tots/{id}/signed-agreement` (`TotApiController::signedAgreement`, route `api.tots.signed`, limiter `signed-agreement` 30/min per vendor): own TOT only, status `esign_completed` / `synced_to_sap` / `synced_to_vistex`, streams the stored signed PDF (fetched from eMudhra first when missing) with `Content-Type: application/pdf`, `Content-Disposition: inline` (no filename), `Cache-Control: no-store, private`, `X-Content-Type-Options: nosniff`; otherwise 404 `{error: not_found}` (another vendor's TOT: the usual 404). Each view adds "Vendor viewed the signed agreement" to the TOT timeline. Not in `documents[]`, no download route, the PDF is not written to `api_logs` (streamed body). (2) `GET /tots/{id}`: `form.vendor_details.vendor_code` is the SAP code (saved at Sync to SAP) and `esign` (`status: completed`, `completed_at`) is returned for every final status, including `synced_to_sap` / `synced_to_vistex` (it already was; now covered by a test). (3) API_CONTRACT.md 5D + new endpoint section, Postman request added; tests in `ApiTotTest`.
+
 **VOB side (done):** header button "View Signed TOT" (when the status is `esign_completed`, `synced_to_sap` or `synced_to_vistex`, or `esign.status` is `completed`); viewer page `/tot/signed` with the PDF in a frame (toolbar hidden), a watermark with the vendor's name and the time, no print, and shortcut / context-menu blocking; the PDF is passed through with the headers above and is never written to `api_logs`. Once the status is `synced_to_sap` (or `synced_to_vistex`) **and** the vendor code is present, the status bar shows only "TOT Agreement Completed" and "Your Partner Code : <code>"; before that the approval stages show as before.
 
 **Be aware (limits of a browser):** a vendor can always photograph the screen or use an operating-system screenshot tool; no web page can stop that. The viewer removes the easy routes (download, print, copy, save shortcuts, context menu) and hides the pages on PrintScreen / printing / a background tab, and the watermark marks every capture. If a stronger control is required, the Admin could return the pages as watermarked images instead of a PDF (one image per page, `GET /tots/{id}/signed-agreement/pages/{n}`); tell VOB if you want that.
+
+
+## 24. Margin & Rebate: Material Category, Brand or Article per row (three columns instead of `material_category_brand`) - Status: DONE in the Admin repo (run php artisan migrate; API_CONTRACT.md "Margin & Rebate rows" updated; VOB front end can build its side)
+
+**Why:** a Margin & Rebate row today has one free-text field `material_category_brand` (the "SKU Data" popup writes "article - description" into it). Lulu needs to tell the three apart. A row now holds **exactly one** of `material_category`, `brand` or `article`; the Front End Margin and Back End Margin are common to the row. A vendor with many articles fills them in the "SKU Data" popup (8 empty rows at first, "Add more", no auto-complete: the vendor types the article number and its description), then confirms "Add these to Margin & Rebate?"; each confirmed article becomes one margin row.
+
+**Data change (`tot_margins`):**
+- Add `material_category` (string 255, nullable), `brand` (string 255, nullable), `article` (string 40, nullable) and `article_description` (string 255, nullable; the description typed with the article, only used together with `article`).
+- **Move the old data:** copy every existing `material_category_brand` value into `material_category` (a migration, also for the renewal copies), then drop `material_category_brand`. (If you prefer to keep it for a release, stop reading it.)
+- Keep `front_end_margin` and `back_end_margin` as they are (free text, common to the row).
+
+**API change (`form.margins`, `PUT /tots/{id}/draft` and `GET /tots/{id}`):** each row is `{ "material_category": null|"...", "brand": null|"...", "article": null|"...", "article_description": null|"...", "front_end_margin": "...", "back_end_margin": "..." }`. `material_category_brand` disappears from the API (VOB stops sending it once this is live). The list is still replaced as a whole on every save.
+
+**Rules (Save draft = formats only, Submit = same rule, no extra mandatory fields):**
+- A row that has **any** value must have **one and only one** of `material_category`, `brand`, `article`. Otherwise 422 with `errors["margins.<index>.material_category"] = ["Enter only one of Material Category, Brand or Article for each row."]` (index = the row's position in the list VOB sent, as for the other lists). A completely empty row is ignored.
+- `article_description` is accepted only with `article` (ignored otherwise); a description without an article number is 422 `margins.<index>.article` "Enter the article number."
+- The same article number twice in one TOT is 422 `margins.<index>.article` "This article is already listed."
+- Text is cleaned like every other field (TextSanitizer); the same length limits as above.
+
+**Everything else that reads margins must follow:** the TOT page and the reviewers' views (three columns: Material Category, Brand, Article with its description, Front End Margin, Back End Margin), the agreement PDF and the e-sign copy, the renewal clone and the child-TOT clone (copy all four new columns), the Excel / CSV exports, the SAP / Vistex payloads, the timeline "what changed" text, and the test factories.
+
+**Admin side (done):** migration `2026_12_22_000002_split_margin_material_category_brand` (old values moved into `material_category`, then the old column dropped); rules in `TotFormService::checkMargins`, empty rows skipped on save; reviewer/owner form (Material Category, Brand, Article + description), agreement PDF and renewal / child-TOT clones (they copy the whole table) follow. No export or SAP payload reads margins. Tests in `ApiTotTest.php`.
+
+**Prompt for the Admin Panel repo (used):**
+
+> Implement item 24 of ADMIN_PANEL_CHANGES.md as described above: migration adding `material_category`, `brand`, `article`, `article_description` to `tot_margins` (copy `material_category_brand` into `material_category`, then drop it); one-of-three validation with the messages given, duplicate-article check, `article_description` only with `article`; return and accept the new row shape in `GET /tots/{id}` and `PUT /tots/{id}/draft`; update the reviewer screens, PDF, renewal and child clones, exports and SAP payloads; update API_CONTRACT.md (the `margins` row shape, the 422 keys and the two sentences about `material_category_brand`) and add tests (valid row of each kind, two of three set, none set with margins filled, duplicate article, description without article, renewal clone keeps the three columns).
+
+**VOB side (after the contract is updated):** the table gets Material Category, Brand and Article columns (typing in one clears the other two), the Article column also shows its description; the SKU Data popup opens with 8 rows (article, description, margins), no suggestions, "Add more" for more rows, and "Add these to Margin & Rebate?" writes one `article` row per article into the form.
 
 ## 5. Demo run-book (both apps on one machine)
 
@@ -840,3 +872,25 @@ Append a new numbered section above this one with: why VOB needs it, the Admin-s
 - Tests: `tests/Feature/TotParentRenewalTest.php`, one test in `SapSyncTest.php`; the API tests now create the parent vendor their sample Parent Code points to (`makeParentVendor`).
 
 **Decisions to confirm:** (1) a TOT synced to SAP before this change keeps an empty `tot_vendor_details.vendor_code` (not backfilled: the application is not live yet); (2) VOB: show the Parent Code error and the new status (API_CONTRACT.md, "Parent Code and child TOTs").
+
+---
+
+## 24. "TOT Agreement Completed" e-mail with the Partner Code at Sync to SAP - Status: DONE in the Admin repo (no migration)
+
+When the MDM user's Sync to SAP succeeds and the TOT becomes `synced_to_sap` (first-time TOT or renewal), the vendor gets the e-mail **"Terms of Trade <FY>: TOT Agreement Completed"** (`TotAgreementCompleted`, copy to the TOT owner): TOT NO, financial year, and **Your Partner Code: `tot_vendor_details.vendor_code`** (the code saved at that sync). No mail when SAP refuses the request. A mail that cannot be sent is logged and never undoes the sync. Not sent for TOTs "Renewed by Parent" (no SAP sync). Tests: two in `SapSyncTest.php`.
+
+---
+
+## 25. One TOT per vendor, financial year AND region; partner code per region; renewal per region - Status: DONE in the Admin repo (no migration)
+
+- **Initiate / edit TOT:** the "TOT already exists" check is now vendor + financial year + region. "No region" is a region of its own: no region next to region X is allowed; two TOTs with the same region (or both without) are refused. Message: `A TOT already exists for this vendor in this financial year and region.` (without a region: `... without a region. Choose a region to start another one.`).
+- **Scope prefill:** a TOT started with a region gets `tot_vendor_details.scope_type = Regional` and `scope_state = <region code>`, so the vendor's form (VOB) opens with Scope Type Regional and that region selected (still editable by the vendor). When the owner changes the region on Edit TOT the prefill follows, unless the vendor already chose something else.
+- **SAP:** every TOT of a first-time kind creates its own business partner (create service). `tot_vendor_details.vendor_code` holds the code of that TOT; `vendors.sap_vendor_code` keeps only the **first** code (it is no longer overwritten). The "TOT Agreement Completed" e-mail shows the TOT's own Partner Code.
+- **Renewal per region:** the renew dropdown has one line per vendor and region: `Vendor name - partner code - Region` (`No region` when none). The region comes with the line and is fixed (the Region field is read-only on a renewal). The copy, the "one renewal per year" and the "TOT already exists" checks are per vendor and region. SAP renewal sends the partner code **of the TOT being renewed** (`bpNumber`) and its TOT NO (`vendorReferenceId`).
+- **Parent / child:** a child is renewed per region (each of its regional TOTs is cloned); the parent's code is the code of the synced parent TOT. The Parent Code check accepts the code on another vendor's record or the code of one of its synced TOTs.
+- **API:** the TOT summary rows (`tot`, `tots[]`, `GET /tots`) have `region` (name, null when none): VOB shows it so two TOTs of one financial year can be told apart. API_CONTRACT.md updated.
+- Tests: `TotTest`, `TotRenewalTest`, `SapSyncTest`, `TotParentRenewalTest`, `ApiTotTest`.
+
+**Note:** TOTs synced before this change have no code of their own on the TOT; they fall back to the vendor's code (so two old regional TOTs of one vendor would share it). The application is not live, so no backfill.
+
+**Addition to item 25:** `vendors.sap_vendor_code` now holds **every** partner code of the vendor, comma separated (`0011000001,0011000077`), a code is added after each successful first-time Sync to SAP (never duplicated, never removed). Vendors page (`/users?role=vendor`): the "SAP vendor code" column shows one badge per code; the Excel export lists them separated by ", ". The Parent Code check and the TOT search match any one of them (exact code, not part of one). `Vendor::sapCodes()` returns them as a list; a TOT's own code stays in `tot_vendor_details.vendor_code`.

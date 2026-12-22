@@ -88,37 +88,46 @@ describe('the form page', function () {
         expect($panIndia)->not->toContain('>South<')->not->toContain('>Kerala<');
     });
 
-    it('has a SKU Data button on the Margin & Rebate header that opens a popup with the article list', function () {
-        config(['sku.articles' => [['article' => '100200', 'description' => 'Basmati Rice 5kg'], ['article' => '100201', 'description' => 'Sunflower Oil 1L']]]);
+    it('has a SKU Data button on the Margin & Rebate header that opens a popup with 8 rows, typed article and description', function () {
         $html = page()->getContent();
 
         expect($html)->toMatch('/<div class="card-header has-action"[^>]*>\s*<span>Margin &amp; Rebate<\/span>\s*<button type="button" class="sku-open" data-sku-open>SKU Data<\/button>/')
-            ->toContain('id="sku-dialog"')->toContain('<th>Article</th><th>Description</th><th>Front End Margin</th><th>Back End Margin</th>')
-            ->toContain('data-sku-add')->toContain('data-sku-cancel')->toContain('data-sku-confirm')
-            ->toContain('100200')->toContain('Basmati Rice 5kg')->toContain('js/sku-data.js');
-        // auto-suggest text box, not a dropdown
-        expect(file_get_contents(public_path('js/sku-data.js')))->toContain("'combobox'")->toContain('aria-autocomplete')->not->toContain('Select article');
+            ->toContain('id="sku-dialog"')->toContain('data-rows="8"')->toContain('<th>Article</th><th>Description</th><th>Front End Margin</th><th>Back End Margin</th>')
+            ->toContain('data-sku-add')->toContain('data-sku-cancel')->toContain('data-sku-confirm')->toContain('+ Add more')->toContain('Add these to Margin &amp; Rebate?')
+            ->toContain('js/sku-data.js');
+        // no auto-complete, no article list
+        expect(file_get_contents(public_path('js/sku-data.js')))->not->toContain('combobox')->not->toContain('articles')
+            ->and(config('sku.articles'))->toBeNull()->and(config('sku.popup_rows'))->toBe(8);
         // only the Margin & Rebate card gets it, and the popup's inputs are never posted (they have no name)
         expect(substr_count($html, 'data-sku-open'))->toBe(1);
         preg_match('/<dialog id="sku-dialog".*?<\/dialog>/s', $html, $m);
         expect($m[0] ?? '')->not->toContain('name="');
     });
 
-    it('suggests exactly the five configured articles with their descriptions', function () {
-        $articles = collect(config('sku.articles'))->pluck('description', 'article')->all();
-
-        expect($articles)->toBe([
-            '2592106' => 'Oppo M/P A6x 5G 4/128 Ice/Blue',
-            '2592108' => 'Oppo M/P A6x 5G 6/128 Ice/Blue',
-            '2778859' => 'Oppo M/P Reno 16C 5G 8/256 Wht',
-            '2592103' => 'Oppo M/P A6x 5G 4/64 Ice/Blue',
-            '2592107' => 'Oppo M/P A6x 5G 6/128 Olive/Green',
-        ]);
-
+    it('shows Material Category, Brand, Article and its description as separate columns of a margin row', function () {
         $html = page()->getContent();
-        expect($html)->toContain('2778859')->toContain('Oppo M/P Reno 16C 5G 8/256 Wht');
+
+        expect($html)->toContain('<th>Material Category</th><th>Brand</th><th>Article</th><th>Article Description</th><th>Front End Margin</th><th>Back End Margin</th>')
+            ->toContain('name="form[margins][0][material_category]"')->toContain('name="form[margins][0][brand]"')
+            ->toContain('name="form[margins][0][article]"')->toContain('name="form[margins][0][article_description]"')
+            ->not->toContain('material_category_brand');
     });
 
+    it('sends the three margin columns and the description in the draft', function () {
+        $payload = (new \App\Services\Tot\TotFormMapper)->payload(['margins' => [['material_category' => '', 'brand' => 'Parle', 'article' => '', 'article_description' => '', 'front_end_margin' => '5', 'back_end_margin' => '1']]], [], [], []);
+
+        expect($payload['form']['margins'][0])->toMatchArray(['brand' => 'Parle', 'front_end_margin' => '5'])->toHaveKeys(['material_category', 'article', 'article_description'])
+            ->not->toHaveKey('material_category_brand');
+    });
+
+    it('shows the one-of-three error from the Admin under the row', function () {
+        $msg = 'Enter only one of Material Category, Brand or Article for each row.';
+        T::fake(['PUT tots/'.T::TOT_ID.'/draft' => Http::response(['message' => 'x', 'errors' => ['margins.0.material_category' => [$msg]]], 422)]);
+        $this->withSession(T::session())->get('/home');
+
+        $this->postJson('/tot/autosave', ['form' => ['margins' => [['material_category' => 'A', 'brand' => 'B']]]])
+            ->assertStatus(422)->assertJson(['errors' => ['margins.0.material_category' => $msg]]);
+    });
     it('offers no SKU Data button when the TOT can no longer be edited', function () {
         $html = page(T::detail(['tot' => ['editable' => false, 'status' => 'pending_buyer', 'status_label' => 'Pending with buyer']]))->getContent();
 
@@ -128,9 +137,8 @@ describe('the form page', function () {
     it('puts the chosen articles into the margin table without a page reload (script contract)', function () {
         $js = file_get_contents(public_path('js/sku-data.js'));
 
-        expect($js)->toContain('showModal')->toContain('form[margins][')->toContain('Select at least one article.')
-            ->toContain('data-sku-confirm-yes')->not->toContain('location.reload')
-            ->and(config('sku.articles'))->toBeArray();
+        expect($js)->toContain('showModal')->toContain('form[margins][')->toContain('article_description')
+            ->toContain('data-sku-confirm-yes')->not->toContain('location.reload')->toContain('Enter at least one article.');
     });
 
     it('disables the State / Region select for PAN India only', function () {

@@ -63,7 +63,7 @@ final class TotLayout
             ], 'fields' => $num('pct_of_purchase', 'half_yearly') + $text('on_invoice', 'off_invoice', 'monthly', 'quarterly', 'yearly')], // the five are free text since 2026-12
             'growth_slabs' => ['kind' => 'keyed', 'key' => ['slab_no'], 'keys' => ['1', '2', '3', '4', '5'], 'int_key' => true,
                 'fields' => $num('target', 'rebate')],
-            'margins' => ['kind' => 'list', 'fields' => $text('material_category_brand', 'front_end_margin', 'back_end_margin')],
+            'margins' => ['kind' => 'list', 'fields' => $text('material_category', 'brand', 'article', 'article_description', 'front_end_margin', 'back_end_margin')],
             'deliverables' => ['kind' => 'keyed', 'key' => ['asset'], 'keys' => 'master:deliverable_assets',
                 'fields' => $text('numbers', 'brand', 'paid_total', 'duration', 'payment_terms')],
             'pocs' => ['kind' => 'keyed', 'key' => ['dept'], 'keys' => ['Buying', 'Logistics', 'Finance', 'GST'],
@@ -266,8 +266,10 @@ final class TotLayout
             ]],
 
             ['id' => 'margin_rebate', 'title' => 'Margin & Rebate', 'blocks' => [
-                ['list_table', 'margins', 4, ['Material Category / Brand', 'Front End Margin', 'Back End Margin'], [
-                    'material_category_brand' => ['text'], 'front_end_margin' => ['text'], 'back_end_margin' => ['text'],
+                ['list_table', 'margins', 6, ['Material Category', 'Brand', 'Article', 'Article Description', 'Front End Margin', 'Back End Margin'], [
+                    // one of the first three per row (API_CONTRACT.md "Margin & Rebate rows"); the margins are common to the row
+                    'material_category' => ['text'], 'brand' => ['text'], 'article' => ['text'], 'article_description' => ['text'],
+                    'front_end_margin' => ['text'], 'back_end_margin' => ['text'],
                 ]],
                 ['table', ['', ''], [['Others', self::cell('business_terms.margin_others', 'text', 1, ['maxlength' => 1000])]]],
             ]],

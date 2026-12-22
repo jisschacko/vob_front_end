@@ -1,6 +1,5 @@
 {{-- "SKU Data" popup for Margin & Rebate. Native <dialog>: centred by the browser, Esc closes it. The inputs have no name, so nothing here is ever posted. --}}
-@php $articles = array_values((array) config('sku.articles', [])) @endphp
-<dialog id="sku-dialog" class="sku-dialog" aria-labelledby="sku-title" data-articles="{{ json_encode($articles, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) }}" data-rows="{{ (int) config('sku.popup_rows', 4) }}">
+<dialog id="sku-dialog" class="sku-dialog" aria-labelledby="sku-title" data-rows="{{ (int) config('sku.popup_rows', 8) }}">
     <div class="sku-head">
         <h3 id="sku-title">SKU Data</h3>
         <button type="button" class="sku-x" data-sku-cancel aria-label="Close">&times;</button>
@@ -14,7 +13,7 @@
                 <tbody data-sku-rows></tbody>
             </table>
         </div>
-        <button type="button" class="file-btn sku-more" data-sku-more>+ Add another row</button>
+        <button type="button" class="file-btn sku-more" data-sku-more>+ Add more</button>
         <p class="error sku-error" role="alert" data-sku-error hidden></p>
     </div>
     <div class="sku-foot">

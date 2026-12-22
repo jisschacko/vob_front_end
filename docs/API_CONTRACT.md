@@ -193,6 +193,8 @@ Section kinds (full field list, formats and allowed values: `config/tot_form.php
 | single (`vendor_details`, `bank`, `payment_terms`, `trade_terms`, `business_terms`) | object | merges: only fields sent change; `null` clears |
 | keyed (`contacts` by `type` sales/finance/logistics, `pocs` by `dept`, `signatories` by `kind`, `growth_slabs` by `slab_no` 1-5, `rebate_lines` by `group`+`kind`, `deliverables` by `asset` code) | list of objects each carrying its key | upsert per row; other rows kept |
 | list (`outlets`, `margins`) | list of objects | **replaces** the whole list |
+
+**Margin & Rebate rows (`form.margins`):** each row is `{ "material_category", "brand", "article", "article_description", "front_end_margin", "back_end_margin" }` (all strings or null; `material_category_brand` no longer exists). A row holds **exactly one** of `material_category`, `brand`, `article`; `article_description` goes only with an article. A completely empty row is ignored (not stored). 422 keys (index = the row's position in the list sent): `margins.<i>.material_category` "Enter only one of Material Category, Brand or Article for each row." (two or none of the three, but a value elsewhere in the row); `margins.<i>.article` "Enter the article number." (description without an article) and "This article is already listed." (same article number twice in one TOT). Same on Save draft and Submit; nothing new is mandatory.
 | pivot (`categories` = category codes; `company_codes` and `purchase_orgs` buyer-only, several codes each) | list of codes | **replaces** the whole list |
 | clauses (`clauses`) | object `{ clause_key: text }` | only the clauses sent change; `null` / original text removes an edit (see "Terms of Trade clauses") |
 

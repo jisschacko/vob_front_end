@@ -176,7 +176,7 @@ return [
 
         'margins' => [
             'kind' => 'list', 'table' => 'tot_margins', 'max' => 30,
-            'fields' => ['material_category_brand' => $str(), 'front_end_margin' => $str(), 'back_end_margin' => $str()],
+            'fields' => ['material_category' => $str(), 'brand' => $str(), 'article' => $str(), 'article_description' => $str(), 'front_end_margin' => $str(), 'back_end_margin' => $str()],
         ],
 
         'deliverables' => [

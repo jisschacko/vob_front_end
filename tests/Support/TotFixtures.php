@@ -98,7 +98,7 @@ b) Original paragraph b of clause $n.";
                 'trade_terms' => [], 'categories' => ['food'], 'business_terms' => ['period_from' => '2026-04-01'],
                 'rebate_lines' => [['group' => 'rebate', 'kind' => 'fixed_rebate', 'on_invoice' => 2.5]],
                 'growth_slabs' => [['slab_no' => 1, 'target' => 100, 'rebate' => 1]],
-                'margins' => [['material_category_brand' => 'Biscuits', 'front_end_margin' => '10', 'back_end_margin' => '2']],
+                'margins' => [['material_category' => 'Biscuits', 'brand' => null, 'article' => null, 'article_description' => null, 'front_end_margin' => '10', 'back_end_margin' => '2']],
                 'deliverables' => [['asset' => 'end_cap', 'numbers' => '3']],
                 'pocs' => [['dept' => 'Buying', 'first_poc' => 'Bea']], 'signatories' => [],
             ],

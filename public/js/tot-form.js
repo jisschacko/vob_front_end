@@ -155,6 +155,19 @@
     });
   });
 
+  // ---- Margin & Rebate: a row holds one of Material Category, Brand or Article; typing in one empties the other two -------------
+  form.addEventListener('input', function (e) {
+    var input = e.target;
+    var m = input.name && input.name.match(/^form\[margins\]\[\d+\]\[(material_category|brand|article)\]$/);
+    if (!m || input.value.trim() === '') return;
+    var row = input.closest('tr');
+    if (!row) return;
+    ['material_category', 'brand', 'article', 'article_description'].forEach(function (other) {
+      if (other === m[1] || (other === 'article_description' && m[1] === 'article')) return;
+      var box = row.querySelector('[name$="][' + other + ']"]');
+      if (box && box.value !== '') { box.value = ''; box.style.height = ''; }
+    });
+  });
   // ---- No past dates: a new or changed date must be today or later (a saved date sent back unchanged is fine) --------------
   function localToday() {
     var d = new Date();

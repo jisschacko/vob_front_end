@@ -84,7 +84,7 @@ it('never sends the buyer-only fields even when the API reports no locked fields
 it('drops blank rows from replaced lists but still sends an empty list so it can be cleared', function () {
     $payload = $this->mapper->payload([
         'outlets' => [['state' => 'KL', 'is_all' => '0', 'store_1' => ''], ['state' => '', 'is_all' => '0', 'store_1' => ''], []],
-        'margins' => [['material_category_brand' => '', 'front_end_margin' => '', 'back_end_margin' => '']],
+        'margins' => [['material_category' => '', 'brand' => '', 'article' => '', 'article_description' => '', 'front_end_margin' => '', 'back_end_margin' => '']],
     ], [], [], [])['form'];
 
     expect($payload['outlets'])->toEqual([['state' => 'KL', 'is_all' => false, 'store_1' => null]])
