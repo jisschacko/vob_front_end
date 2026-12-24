@@ -311,6 +311,24 @@ class TotPage
         return array_pad($rows, max($minRows, count($rows) + 1), []);
     }
 
+    /**
+     * Margin & Rebate holds one kind of row at a time: material_category (the default), brand or article. A saved TOT opens on the kind its rows use.
+     */
+    public function marginMode(): string
+    {
+        foreach (self::MARGIN_MODES as $mode) {
+            foreach ($this->listRows('margins', 0) as $row) {
+                if (is_array($row) && filled($row[$mode] ?? null)) {
+                    return $mode;
+                }
+            }
+        }
+
+        return 'material_category';
+    }
+
+    public const MARGIN_MODES = ['article', 'brand', 'material_category'];
+
     /** @return list<array{id:mixed,type:string,name:string,size:mixed,uploaded_at:mixed}> */
     public function documents(): array
     {

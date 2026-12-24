@@ -91,7 +91,7 @@ describe('the form page', function () {
     it('has a SKU Data button on the Margin & Rebate header that opens a popup with 8 rows, typed article and description', function () {
         $html = page()->getContent();
 
-        expect($html)->toMatch('/<div class="card-header has-action"[^>]*>\s*<span>Margin &amp; Rebate<\/span>\s*<button type="button" class="sku-open" data-sku-open>SKU Data<\/button>/')
+        expect($html)->toMatch('/<div class="card-header has-action"[^>]*>\s*<span>Margin &amp; Rebate<\/span>\s*<button type="button" class="sku-open" data-sku-open[^>]*>SKU Data<\/button>/')
             ->toContain('id="sku-dialog"')->toContain('data-rows="8"')->toContain('<th>Article</th><th>Description</th><th>Front End Margin</th><th>Back End Margin</th>')
             ->toContain('data-sku-add')->toContain('data-sku-cancel')->toContain('data-sku-confirm')->toContain('+ Add more')->toContain('Add these to Margin &amp; Rebate?')
             ->toContain('js/sku-data.js');
@@ -107,10 +107,34 @@ describe('the form page', function () {
     it('shows Material Category, Brand, Article and its description as separate columns of a margin row', function () {
         $html = page()->getContent();
 
-        expect($html)->toContain('<th>Material Category</th><th>Brand</th><th>Article</th><th>Article Description</th><th>Front End Margin</th><th>Back End Margin</th>')
+        expect($html)->toContain('>Material Category</th>')->toContain('>Brand</th>')->toContain('>Article Description</th>')->toContain('>Front End Margin</th>')->toContain('>Back End Margin</th>')
             ->toContain('name="form[margins][0][material_category]"')->toContain('name="form[margins][0][brand]"')
             ->toContain('name="form[margins][0][article]"')->toContain('name="form[margins][0][article_description]"')
             ->not->toContain('material_category_brand');
+    });
+
+    it('opens Margin & Rebate on Material Category with radio buttons, and no SKU Data button', function () {
+        $html = page()->getContent();
+
+        expect($html)->toMatch('/<input type="radio" name="ui_margin_mode" value="material_category"[^>]*checked/')
+            ->toMatch('/<input type="radio" name="ui_margin_mode" value="brand"(?![^>]*checked)/')
+            ->toMatch('/<input type="radio" name="ui_margin_mode" value="article"(?![^>]*checked)/')
+            ->toContain('data-margin-mode="material_category"')->toMatch('/class="sku-open" data-sku-open\s+hidden/');
+    });
+
+    it('opens on the kind a saved TOT uses, and shows SKU Data for Article', function () {
+        $brand = page(T::detail(['form' => ['margins' => [['brand' => 'Parle', 'front_end_margin' => '5']]]]))->getContent();
+        expect($brand)->toContain('data-margin-mode="brand"')->toMatch('/value="brand"[^>]*checked/')->toMatch('/data-sku-open\s+hidden/');
+
+        $article = page(T::detail(['form' => ['margins' => [['article' => '2592106', 'article_description' => 'Phone', 'front_end_margin' => '5']]]]))->getContent();
+        expect($article)->toContain('data-margin-mode="article"')->toMatch('/value="article"[^>]*checked/')->not->toMatch('/data-sku-open\s+hidden/');
+    });
+
+    it('has the script that shows one kind of column at a time', function () {
+        $js = file_get_contents(public_path('js/tot-form.js'));
+
+        expect($js)->toContain('ui_margin_mode')->toContain("data-margin-mode")->toContain('removes the values already entered');
+        expect(file_get_contents(public_path('css/tot.css')))->toContain('table[data-margin-mode="brand"] .col-brand');
     });
 
     it('sends the three margin columns and the description in the draft', function () {

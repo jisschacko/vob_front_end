@@ -70,14 +70,28 @@
 
 @elseif ($kind === 'list_table')
     @php $rows = $page->listRows($b[1], $b[2]) @endphp
-    @php $addMore = $b[1] === 'margins' && ! $page->isLocked('margins') @endphp
+    @php
+        $addMore = $b[1] === 'margins' && ! $page->isLocked('margins');
+        $isMargins = $b[1] === 'margins';
+        $mode = $isMargins ? $page->marginMode() : null;
+        $columns = array_keys($b[4]);
+    @endphp
+    @if ($isMargins)
+        {{-- One kind of margin row at a time (API_CONTRACT.md "Margin & Rebate rows"); the columns of the other kinds are hidden --}}
+        <fieldset class="margin-mode" data-margin-mode-choice>
+            <legend class="flabel">Margins by</legend>
+            @foreach (['material_category' => 'Material Category', 'brand' => 'Brand', 'article' => 'Article'] as $key => $label)
+                <label class="margin-mode-opt"><input type="radio" name="ui_margin_mode" value="{{ $key }}" @checked($mode === $key) @disabled(! $addMore)> {{ $label }}</label>
+            @endforeach
+        </fieldset>
+    @endif
     <div class="table-scroll">
-        <table class="mini" @if ($addMore) data-list-rows="{{ $b[1] }}" @endif>
-            <tr>@foreach ($b[3] as $h)<th>{{ $h }}</th>@endforeach</tr>
+        <table class="mini" @if ($addMore) data-list-rows="{{ $b[1] }}" @endif @if ($isMargins) data-margin-mode="{{ $mode }}" @endif>
+            <tr>@foreach ($b[3] as $n => $h)<th @if ($isMargins) class="col-{{ $columns[$n] }}" @endif>{{ $h }}</th>@endforeach</tr>
             @foreach ($rows as $i => $row)
                 <tr>
                     @foreach ($b[4] as $column => $def)
-                        <td>@include('tot._field', ['f' => \App\Services\Tot\TotLayout::cell("{$b[1]}.$i.$column", $def[0], 1, $def[1] ?? [])])</td>
+                        <td @if ($isMargins) class="col-{{ $column }}" @endif>@include('tot._field', ['f' => \App\Services\Tot\TotLayout::cell("{$b[1]}.$i.$column", $def[0], 1, $def[1] ?? [])])</td>
                     @endforeach
                 </tr>
             @endforeach

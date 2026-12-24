@@ -155,6 +155,41 @@
     });
   });
 
+  // ---- Margin & Rebate: radio buttons choose Material Category, Brand or Article; only that column shows ----------------------------
+  (function () {
+    var group = form.querySelector('[data-margin-mode-choice]');
+    var table = form.querySelector('table[data-margin-mode]');
+    var skuButton = document.querySelector('[data-sku-open]');
+    if (!group || !table) return;
+    var KINDS = { material_category: 'Material Category', brand: 'Brand', article: 'Article' };
+    var current = table.getAttribute('data-margin-mode');
+
+    function hiddenInputs(mode) {
+      return Array.prototype.filter.call(table.querySelectorAll('[name^="form[margins]["]'), function (i) {
+        var m = i.name.match(/\]\[(material_category|brand|article|article_description)\]$/);
+        return m && (m[1] === 'article_description' ? mode !== 'article' : m[1] !== mode) && i.value.trim() !== '';
+      });
+    }
+    function apply(mode) {
+      table.setAttribute('data-margin-mode', mode);
+      if (skuButton) skuButton.hidden = mode !== 'article';
+      current = mode;
+    }
+    group.addEventListener('change', function (e) {
+      var radio = e.target;
+      if (!radio || radio.name !== 'ui_margin_mode') return;
+      var lost = hiddenInputs(radio.value);
+      if (lost.length && !window.confirm('Switching to ' + KINDS[radio.value] + ' removes the values already entered under the other columns. Continue?')) {
+        var back = group.querySelector('input[value="' + current + '"]');
+        if (back) back.checked = true;
+        return;
+      }
+      lost.forEach(function (i) { i.value = ''; i.style.height = ''; });
+      apply(radio.value);
+      if (lost.length) form.dispatchEvent(new Event('input', { bubbles: true })); // schedules the autosave
+    });
+  })();
+
   // ---- Margin & Rebate: a row holds one of Material Category, Brand or Article; typing in one empties the other two -------------
   form.addEventListener('input', function (e) {
     var input = e.target;

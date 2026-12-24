@@ -5,8 +5,8 @@
 @push('head')
     <link rel="stylesheet" href="{{ asset('css/tot.css') }}?v={{ filemtime(public_path('css/tot.css')) }}">
     <script src="{{ asset('js/tot-form.js') }}?v={{ filemtime(public_path('js/tot-form.js')) }}" defer></script>
-    <script src="{{ asset('js/sku-data.js') }}" defer></script>
-    <script src="{{ asset('js/field-verify.js') }}" defer></script>
+    <script src="{{ asset('js/sku-data.js') }}?v={{ filemtime(public_path('js/sku-data.js')) }}" defer></script>
+    <script src="{{ asset('js/field-verify.js') }}?v={{ filemtime(public_path('js/field-verify.js')) }}" defer></script>
 @endpush
 
 @section('content')

@@ -17,6 +17,13 @@
 .tot .field-wrap { display:flex; flex-direction:column; gap:6px; min-width:0; }
 .tot .field-wrap.span-all { grid-column:1 / -1; }
 .tot label.flabel, .tot .flabel { font-weight:600; font-size:13.5px; margin:0; }
+.tot .margin-mode { border:0; margin:0 0 12px; padding:0; display:flex; flex-wrap:wrap; align-items:center; gap:6px 22px; }
+.tot .margin-mode legend { float:left; margin:0 8px 0 0; padding:0; }
+.tot .margin-mode-opt { display:inline-flex; align-items:center; gap:6px; font-size:13.5px; cursor:pointer; }
+.tot .margin-mode-opt input { width:auto; margin:0; }
+.tot table[data-margin-mode] .col-material_category, .tot table[data-margin-mode] .col-brand, .tot table[data-margin-mode] .col-article, .tot table[data-margin-mode] .col-article_description { display:none; }
+.tot table[data-margin-mode="material_category"] .col-material_category, .tot table[data-margin-mode="brand"] .col-brand, .tot table[data-margin-mode="article"] .col-article, .tot table[data-margin-mode="article"] .col-article_description { display:table-cell; }
+.tot .sku-open[hidden] { display:none; }
 .tot .block-heading { margin:18px 0 8px; }
 .tot .block-divider { border-top:1px solid #0E7A3B; padding-top:16px; margin-top:22px; }
 .tot .req { color:var(--required); margin-left:2px; }

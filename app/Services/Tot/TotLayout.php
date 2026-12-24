@@ -266,7 +266,7 @@ final class TotLayout
             ]],
 
             ['id' => 'margin_rebate', 'title' => 'Margin & Rebate', 'blocks' => [
-                ['list_table', 'margins', 6, ['Material Category', 'Brand', 'Article', 'Article Description', 'Front End Margin', 'Back End Margin'], [
+                ['list_table', 'margins', 4, ['Material Category', 'Brand', 'Article', 'Article Description', 'Front End Margin', 'Back End Margin'], [
                     // one of the first three per row (API_CONTRACT.md "Margin & Rebate rows"); the margins are common to the row
                     'material_category' => ['text'], 'brand' => ['text'], 'article' => ['text'], 'article_description' => ['text'],
                     'front_end_margin' => ['text'], 'back_end_margin' => ['text'],
