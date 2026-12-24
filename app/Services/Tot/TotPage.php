@@ -250,7 +250,9 @@ class TotPage
             ? $this->masters->paymentTermOptions($spec['payment_term'])
             : (isset($spec['master'])
             ? $this->masters->options($spec['master'])
-            : array_combine($spec['options'] ?? [], $spec['options'] ?? []));
+            : (array_is_list($spec['options'] ?? [])
+                ? array_combine($spec['options'] ?? [], $spec['options'] ?? [])
+                : $spec['options'])); // code => label (e.g. Invoice Frequency)
 
         $current = $this->raw($spec['path']);
         if (is_string($current) && $current !== '' && ! isset($options[$current]) && ! $this->isMasked($spec['path'])) {

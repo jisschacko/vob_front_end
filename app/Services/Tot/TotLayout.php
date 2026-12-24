@@ -60,7 +60,7 @@ final class TotLayout
                 'rebate:fixed_rebate', 'rebate:primary_visibility', 'rebate:secondary_visibility', 'rebate:logistics_rebate',
                 'stock_correction:stock_correction',
                 'other_terms:central_payment', 'other_terms:early_payment', 'other_terms:data_sharing', 'other_terms:ullage',
-            ], 'fields' => $num('pct_of_purchase', 'half_yearly') + $text('on_invoice', 'off_invoice', 'monthly', 'quarterly', 'yearly')], // the five are free text since 2026-12
+            ], 'fields' => $num('pct_of_purchase', 'half_yearly') + $text('on_invoice', 'off_invoice', 'invoice_frequency', 'yearly')], // free text since 2026-12; invoice_frequency is a code (HALFYR|MNTHLY|QTLY|YEARLY)
             'growth_slabs' => ['kind' => 'keyed', 'key' => ['slab_no'], 'keys' => ['1', '2', '3', '4', '5'], 'int_key' => true,
                 'fields' => $num('target', 'rebate')],
             'margins' => ['kind' => 'list', 'fields' => $text('material_category', 'brand', 'article', 'article_description', 'front_end_margin', 'back_end_margin')],
@@ -231,11 +231,11 @@ final class TotLayout
                     self::field('business_terms.base_margin_regular', 'Base Margin - Regular Margin', 'text', ['maxlength' => 1000]),
                     self::field('business_terms.base_margin_eoss', 'Base Margin - EOSS Margin', 'text', ['maxlength' => 1000]),
                 ]],
-                ['table', ['Value / %', 'On Invoice', 'Off Invoice', 'Monthly', 'Quarterly', 'Yearly'], [
-                    ['Fixed Rebate (% of Purchase)', ...self::numbers('rebate_lines.rebate:fixed_rebate', ['on_invoice', 'off_invoice', 'monthly', 'quarterly', 'yearly'])],
-                    ['Primary Visibility', ...self::numbers('rebate_lines.rebate:primary_visibility', ['on_invoice', 'off_invoice', 'monthly', 'quarterly', 'yearly'])],
-                    ['Secondary Visibility', ...self::numbers('rebate_lines.rebate:secondary_visibility', ['on_invoice', 'off_invoice', 'monthly', 'quarterly', 'yearly'])],
-                    ['Logistics Rebate (% of Purchase)', ...self::numbers('rebate_lines.rebate:logistics_rebate', ['on_invoice', 'off_invoice', 'monthly', 'quarterly', 'yearly'])],
+                ['table', ['Value / %', 'On Invoice', 'Off Invoice', 'Invoice Frequency'], [
+                    ['Fixed Rebate (% of Purchase)', ...self::numbers('rebate_lines.rebate:fixed_rebate', ['on_invoice', 'off_invoice']), self::frequency('rebate:fixed_rebate')],
+                    ['Primary Visibility', ...self::numbers('rebate_lines.rebate:primary_visibility', ['on_invoice', 'off_invoice']), self::frequency('rebate:primary_visibility')],
+                    ['Secondary Visibility', ...self::numbers('rebate_lines.rebate:secondary_visibility', ['on_invoice', 'off_invoice']), self::frequency('rebate:secondary_visibility')],
+                    ['Logistics Rebate (% of Purchase)', ...self::numbers('rebate_lines.rebate:logistics_rebate', ['on_invoice', 'off_invoice']), self::frequency('rebate:logistics_rebate')],
                     ['Unloading Charges', self::cell('business_terms.unloading_charges', 'text', 5, ['placeholder' => 'As per the regional norms', 'maxlength' => 1000])],
                 ]],
                 ['heading', 'Stock Correction'],
@@ -332,11 +332,19 @@ final class TotLayout
         return ['path' => $path, 'type' => $type, 'colspan' => $colspan, 'bare' => true] + $extra;
     }
 
+    /** Invoice Frequency choices: code stored by the Admin => label shown. */
+    public const INVOICE_FREQUENCY = ['HALFYR' => 'Half yearly', 'MNTHLY' => 'Monthly', 'QTLY' => 'Quarterly', 'YEARLY' => 'Yearly'];
+
+    private static function frequency(string $key): array
+    {
+        return self::cell("rebate_lines.$key.invoice_frequency", 'select', 1, ['options' => self::INVOICE_FREQUENCY]);
+    }
+
     /** @param list<string> $fields */
     private static function numbers(string $base, array $fields): array
     {
-        // on_invoice / off_invoice / monthly / quarterly / yearly accept free text (docs/ADMIN_PANEL_CHANGES.md 16)
-        return array_map(fn ($f) => self::cell("$base.$f", in_array($f, ['on_invoice', 'off_invoice', 'monthly', 'quarterly', 'yearly'], true) ? 'line' : 'number'), $fields);
+        // on_invoice / off_invoice / yearly accept free text (docs/ADMIN_PANEL_CHANGES.md 16)
+        return array_map(fn ($f) => self::cell("$base.$f", in_array($f, ['on_invoice', 'off_invoice', 'yearly'], true) ? 'line' : 'number'), $fields);
     }
 
     private static function signatory(string $kind, string $who): array

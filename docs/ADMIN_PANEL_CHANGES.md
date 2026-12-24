@@ -796,6 +796,25 @@ After the Admin is done VOB can also show the vendor a hint ("Contact your Lulu 
 
 **VOB side (after the contract is updated):** the table gets Material Category, Brand and Article columns (typing in one clears the other two), the Article column also shows its description; the SKU Data popup opens with 8 rows (article, description, margins), no suggestions, "Add more" for more rows, and "Add these to Margin & Rebate?" writes one `article` row per article into the form.
 
+## 26. Business Development Terms: one `invoice_frequency` field instead of `monthly` and `quarterly` - Status: DONE in the Admin repo (run php artisan migrate; API_CONTRACT.md "Invoice Frequency (item 26)"; VOB front end is built and sends/reads `invoice_frequency`)
+
+**Why:** the Business Development Terms table ("Value / %") had three frequency columns (Monthly, Quarterly, Yearly) per row. It now has one column **Invoice Frequency**, a dropdown. The Stock Correction table still needs Half Yearly and Yearly, so `half_yearly` and `yearly` stay.
+
+**Data change (`tot_rebate_lines`):**
+- Add `invoice_frequency` (string 10, nullable).
+- **Move the old data:** for each existing row copy the first filled of `monthly`, `quarterly`, `yearly` into `invoice_frequency` as a code (monthly -> `MNTHLY`, quarterly -> `QTLY`, yearly -> `YEARLY`; if the text is not a recognisable frequency leave `invoice_frequency` null). Only do this for the four rebate rows (`group = rebate`); the Stock Correction row keeps its `yearly`.
+- Drop `monthly` and `quarterly`. **Keep** `yearly` and `half_yearly` (Stock Correction uses them) and `pct_of_purchase`, `on_invoice`, `off_invoice`.
+
+**API change (`form.rebate_lines`, `PUT /tots/{id}/draft` and `GET /tots/{id}`):** each row may carry `invoice_frequency`; `monthly` and `quarterly` disappear. Allowed values (code => label shown to the vendor): `HALFYR` Half yearly, `MNTHLY` Monthly, `QTLY` Quarterly, `YEARLY` Yearly. Validation `['nullable', 'string', 'in:HALFYR,MNTHLY,QTLY,YEARLY']`; anything else is 422 `errors["rebate_lines.<index>.invoice_frequency"]` = "Choose a valid invoice frequency." Empty / `null` clears it. VOB shows the field only on the four rebate rows; `yearly` stays accepted on every row (Stock Correction).
+
+**Everything else that reads rebate lines must follow:** reviewer/owner form (one Invoice Frequency column), agreement PDF, renewal and child-TOT clones, exports, SAP / Vistex payloads, the timeline "what changed" text and the test factories.
+
+**Admin side (done):** migration `2026_12_24_000001_rebate_lines_invoice_frequency` (the first filled of monthly / quarterly / yearly of each `rebate` row becomes the code when its text is a frequency word such as "Monthly", "Quarterly", "Yearly", "Half yearly"; other text such as "30 days" leaves it empty; Stock Correction untouched; then `monthly` and `quarterly` dropped; `down()` restores them from the code). Codes and labels in `config/tot_form.php` (`invoice_frequencies`); the owner/reviewer form shows one Invoice Frequency dropdown, the PDF its label; renewal and child clones copy the whole table. No export or SAP payload reads rebate lines. Tests: `ApiTotTest.php`, `InvoiceFrequencyMigrationTest.php`.
+
+**Prompt for the Admin Panel repo (used):**
+
+> Implement item 26 of ADMIN_PANEL_CHANGES.md: migration adding `tot_rebate_lines.invoice_frequency` (string 10, nullable), converting existing `monthly` / `quarterly` / `yearly` values of the four `group = rebate` rows into the codes HALFYR / MNTHLY / QTLY / YEARLY, then dropping `monthly` and `quarterly` (keep `yearly`, `half_yearly`). Accept and return `invoice_frequency` in `GET /tots/{id}` and `PUT /tots/{id}/draft` with rule `in:HALFYR,MNTHLY,QTLY,YEARLY` and the 422 message given; remove `monthly` / `quarterly` from the schema, `validation`, models, resources, reviewer screens, PDF, clones, exports and SAP payloads; update API_CONTRACT.md (the free-text sentence of item 16 and the `rebate_lines` row) and add tests (each code accepted, invalid code 422, migration conversion, renewal clone keeps the field).
+
 ## 5. Demo run-book (both apps on one machine)
 
 **Admin Panel `.env`** (names as above; values are yours): `APP_URL=http://127.0.0.1:8000`, `VOB_URL=http://127.0.0.1:8001`, `VOB_ALLOWED_IPS=127.0.0.1`,

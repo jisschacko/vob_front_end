@@ -231,6 +231,18 @@ describe('the form page', function () {
             ->and($html)->toMatch('/name="form\[payment_terms\]\[apply_15_day_rule\]".*?<option value="Yes" selected/s');
     });
 
+    it('shows one Invoice Frequency dropdown (codes) instead of Monthly / Quarterly / Yearly columns', function () {
+        $html = page(T::detail(['form' => ['rebate_lines' => [['group' => 'rebate', 'kind' => 'fixed_rebate', 'invoice_frequency' => 'QTLY']]]]))->getContent();
+
+        expect($html)->toContain('Invoice Frequency')
+            ->and($html)->not->toContain('name="form[rebate_lines][rebate:fixed_rebate][monthly]"')
+            ->and($html)->not->toContain('name="form[rebate_lines][rebate:fixed_rebate][quarterly]"')
+            ->and($html)->not->toContain('name="form[rebate_lines][rebate:fixed_rebate][yearly]"')
+            ->and($html)->toMatch('/name="form\[rebate_lines\]\[rebate:fixed_rebate\]\[invoice_frequency\]".*?<option value="HALFYR"[^>]*>Half yearly<\/option>\s*<option value="MNTHLY"[^>]*>Monthly<\/option>\s*<option value="QTLY" selected>Quarterly<\/option>\s*<option value="YEARLY"[^>]*>Yearly<\/option>/s')
+            ->and($html)->toContain('name="form[rebate_lines][stock_correction:stock_correction][half_yearly]"')
+            ->and($html)->toContain('name="form[rebate_lines][stock_correction:stock_correction][yearly]"');
+    });
+
     it('does not show a masked account number and tells the browser not to resend it', function () {
         $html = page(T::detail(['form' => ['bank' => ['account_no' => '********9012']]]))->getContent();
 

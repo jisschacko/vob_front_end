@@ -164,8 +164,9 @@ return [
                 'other_terms:central_payment', 'other_terms:early_payment', 'other_terms:data_sharing', 'other_terms:ullage',
             ],
             'fields' => [
-                'pct_of_purchase' => $dec(), 'on_invoice' => $str(), 'off_invoice' => $str(), 'monthly' => $str(), // the five text columns: free text since 2026-12
-                'quarterly' => $str(), 'half_yearly' => $dec(), 'yearly' => $str(),
+                'pct_of_purchase' => $dec(), 'on_invoice' => $str(), 'off_invoice' => $str(), // free text since 2026-12
+                'invoice_frequency' => ['nullable', 'string', 'in:HALFYR,MNTHLY,QTLY,YEARLY'], // replaces monthly + quarterly
+                'half_yearly' => $dec(), 'yearly' => $str(), // kept for the Stock Correction row
             ],
         ],
 
