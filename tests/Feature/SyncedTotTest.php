@@ -24,6 +24,7 @@ describe('the status bar of a TOT synced to SAP', function () {
 
     it('keeps the approval stages until the vendor code exists', function () {
         $html = syncedPage(['status' => 'synced_to_sap'], ['vendor_details' => ['vendor_code' => '']])->getContent();
+        expect(syncedPage(['status' => 'revision_created', 'status_label' => 'Revision Created'], ['vendor_details' => ['vendor_code' => '100045']])->getContent())->toContain('Your Partner Code');
 
         expect($html)->toContain('Buyer review')->not->toContain('Your Partner Code')->not->toContain('TOT Agreement Completed');
     });
@@ -39,6 +40,7 @@ describe('View Signed TOT', function () {
     it('is offered once every signer has signed, and not before', function () {
         expect(syncedPage(['status' => 'esign_completed'])->getContent())->toContain('View Signed TOT');
         expect(syncedPage(['status' => 'synced_to_sap'])->getContent())->toContain('View Signed TOT');
+        expect(syncedPage(['status' => 'revision_created'])->getContent())->toContain('View Signed TOT'); // replaced synced_to_vistex
         expect(syncedPage(['status' => 'esign_initiated'])->getContent())->not->toContain('View Signed TOT');
         expect(syncedPage(['status' => 'pending_buyer'])->getContent())->not->toContain('View Signed TOT');
     });

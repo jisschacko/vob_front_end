@@ -38,7 +38,7 @@ class TotPage
     /** The Admin synced the TOT to SAP (the vendor code exists). From here the tracker shows the completion steps instead of the approval stages. */
     public function isSynced(): bool
     {
-        return in_array($this->tot()['status'] ?? null, ['synced_to_sap', 'synced_to_vistex'], true);
+        return in_array($this->tot()['status'] ?? null, ['synced_to_sap', 'revision_created', 'synced_to_vistex'], true);
     }
 
     /** The SAP vendor code (`tot_vendor_details.vendor_code`), shown to the vendor as "Your Partner Code". */
@@ -64,7 +64,7 @@ class TotPage
     /** Every signer has signed: the vendor may view the signed agreement (read only). */
     public function signedAgreementAvailable(): bool
     {
-        return in_array($this->tot()['status'] ?? null, ['esign_completed', 'synced_to_sap', 'synced_to_vistex'], true)
+        return in_array($this->tot()['status'] ?? null, ['esign_completed', 'synced_to_sap', 'revision_created', 'synced_to_vistex'], true)
             || ($this->detail['esign']['status'] ?? null) === 'completed';
     }
 
